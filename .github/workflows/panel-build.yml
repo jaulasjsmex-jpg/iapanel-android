@@ -20,6 +20,10 @@ on:
       version:
         required: true
         type: string
+      visual:
+        required: false
+        type: string
+        default: '{}'
 
 permissions:
   contents: read
@@ -82,6 +86,64 @@ jobs:
           s,n=re.subn(r'(<string name="app_name">).*?(</string>)',lambda m:m[1]+safe+m[2],s,flags=re.S); assert n==1
           p.write_text(s)
           PY2
+      - name: Aplicar diseño visual V8
+        working-directory: llama.cpp/examples/llama.android
+        env:
+          VISUAL_JSON: ${{ inputs.visual }}
+        shell: bash
+        run: |
+          python3 <<'PYVISUAL'
+          import os,json,re,base64,struct,xml.etree.ElementTree as ET
+          from pathlib import Path
+          raw=os.environ.get('VISUAL_JSON','{}')
+          assert len(raw)<=62000
+          v=json.loads(raw)
+          if v:
+              A='http://schemas.android.com/apk/res/android'; APP='http://schemas.android.com/apk/res-auto'; TOOLS='http://schemas.android.com/tools'
+              for p,n in [('android',A),('app',APP),('tools',TOOLS)]: ET.register_namespace(p,n)
+              def attr(n):return '{'+A+'}'+n
+              def color(n):
+                  x=v[n];assert re.fullmatch(r'#[0-9a-fA-F]{6}',x);return x
+              def text(n,limit):
+                  x=v[n];assert isinstance(x,str) and 0<len(x)<=limit and not re.search(r'[\x00-\x1f\x7f]',x);return x
+              primary,background,splash=map(color,('primary','background','splash'))
+              theme=v['theme'];assert theme in ('light','dark')
+              font=v['font'];assert font in ('sans-serif','sans-serif-medium','serif')
+              language=v['language'];assert language in ('es','en','pt')
+              model_hint={'es':'Selecciona un modelo GGUF para comenzar.','en':'Select a GGUF model to get started.','pt':'Selecione um modelo GGUF para começar.'}[language]
+              def contrast(c):
+                  rgb=[int(c[i:i+2],16)/255 for i in (1,3,5)]; l=sum(w*(x/12.92 if x<=.04045 else ((x+.055)/1.055)**2.4) for w,x in zip((.2126,.7152,.0722),rgb));return '#111827' if l>.179 else '#FFFFFF'
+              res=Path('app/src/main/res'); manifest=Path('app/src/main/AndroidManifest.xml')
+              tree=ET.parse(manifest); app=tree.getroot().find('application');assert app is not None
+              app.set(attr('theme'),'@style/Theme.IAPanelVisual')
+              if v.get('icon'):
+                  prefix='data:image/png;base64,';assert v['icon'].startswith(prefix)
+                  b=base64.b64decode(v['icon'][len(prefix):],validate=True);assert 45<=len(b)<=39000 and b[:8]==b'\x89PNG\r\n\x1a\n' and b[12:16]==b'IHDR'
+                  w,h=struct.unpack('>II',b[16:24]);assert 1<=w<=192 and 1<=h<=192
+                  dest=res/'drawable-nodpi';dest.mkdir(exist_ok=True);(dest/'ia_visual_icon.png').write_bytes(b)
+                  for k in ('icon','roundIcon'): app.set(attr(k),'@drawable/ia_visual_icon')
+              tree.write(manifest,encoding='utf-8',xml_declaration=True)
+              rr=ET.Element('resources');style=ET.SubElement(rr,'style',{'name':'Theme.IAPanelVisual','parent':'Theme.Material3.'+('Light.' if theme=='light' else '')+'NoActionBar'})
+              # Material3 dark parent is Theme.Material3.Dark.NoActionBar.
+              if theme=='dark':style.set('parent','Theme.Material3.Dark.NoActionBar')
+              for k,val in {'colorPrimary':primary,'colorOnPrimary':contrast(primary),'colorSurface':background,'colorOnSurface':contrast(background),'android:windowBackground':background,'android:fontFamily':font,'android:windowSplashScreenBackground':splash,'android:windowSplashScreenAnimatedIcon':app.get(attr('icon'))}.items():ET.SubElement(style,'item',{'name':k}).text=val
+              for k,val in {'ia_visual_assistant':text('assistant',60),'ia_visual_welcome':text('welcome',180),'ia_visual_placeholder':text('placeholder',90),'ia_visual_model_hint':model_hint}.items():
+                  # AAPT string quoting protects apostrophes, leading @ and whitespace.
+                  ET.SubElement(rr,'string',{'name':k,'formatted':'false'}).text='"'+val.replace('\\','\\\\').replace('"','\\"')+'"'
+              ET.ElementTree(rr).write(res/'values/ia_visual.xml',encoding='utf-8',xml_declaration=True)
+              p=res/'layout/activity_main.xml';tree=ET.parse(p);root=tree.getroot();linear=root.find('LinearLayout');assert linear is not None
+              root.set(attr('background'),background)
+              def view(tag,attrs):return ET.Element(tag,{attr(k):val for k,val in attrs.items()})
+              linear.insert(0,view('TextView',{'layout_width':'match_parent','layout_height':'wrap_content','text':'@string/ia_visual_assistant','textColor':contrast(background),'textSize':'24sp','textStyle':'bold','padding':'16dp'}))
+              linear.insert(1,view('TextView',{'layout_width':'match_parent','layout_height':'wrap_content','text':'@string/ia_visual_welcome','textColor':contrast(background),'textSize':'16sp','paddingHorizontal':'16dp','paddingBottom':'8dp'}))
+              fields={n.get(attr('id')):n for n in root.iter() if n.get(attr('id'))}
+              gguf=fields['@+id/gguf'];gguf.set(attr('text'),'@string/ia_visual_model_hint');gguf.set(attr('textColor'),contrast(background))
+              inp=fields['@+id/user_input'];inp.set(attr('hint'),'@string/ia_visual_model_hint');inp.set(attr('textColor'),contrast(background));inp.set(attr('textColorHint'),contrast(background))
+              fab=fields['@+id/fab'];fab.set('{'+APP+'}backgroundTint',primary);fab.set('{'+APP+'}tint',contrast(primary))
+              tree.write(p,encoding='utf-8',xml_declaration=True)
+              p=Path('app/src/main/java/com/example/llama/MainActivity.kt');s=p.read_text();old='userInputEt.hint = "Type and send a message!"';assert s.count(old)==1;p.write_text(s.replace(old,'userInputEt.hint = getString(R.string.ia_visual_placeholder)'))
+              print('PASS: tema, textos, inicio e icono de IA Panel')
+          PYVISUAL
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
