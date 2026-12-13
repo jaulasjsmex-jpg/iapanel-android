@@ -1,0 +1,120 @@
+name: IA Panel Android V5
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Obtener motor oficial
+        uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 261cd49cda06bcecb74380acc9c6565a22fd0a79
+          path: llama.cpp
+          persist-credentials: false
+
+      - name: Configurar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Preparar Android SDK
+        shell: bash
+        run: |
+          set -e
+          SDK="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          (set +o pipefail; yes | "$SDK" --licenses)
+          "$SDK" \
+            "platforms;android-36" \
+            "ndk;29.0.13113456" \
+            "cmake;3.31.6"
+
+      - name: Personalizar aplicacion
+        working-directory: llama.cpp/examples/llama.android
+        shell: bash
+        run: |
+          python3 <<'PY'
+          from pathlib import Path
+          import re
+
+          p=Path("app/build.gradle.kts")
+          s=p.read_text()
+
+          s,n=re.subn(
+            r'applicationId\s*=\s*"[^"]+"',
+            'applicationId = "com.iapanel.demo"',
+            s
+          )
+          assert n==1
+          p.write_text(s)
+
+          p=Path("lib/build.gradle.kts")
+          s=p.read_text()
+
+          old='listOf("arm64-v8a", "x86_64")'
+          assert old in s
+
+          p.write_text(
+            s.replace(old,'listOf("arm64-v8a")')
+          )
+
+          p=Path("app/src/main/res/values/strings.xml")
+          s=p.read_text()
+
+          s,n=re.subn(
+            r'(<string name="app_name">).*?(</string>)',
+            r'\g<1>IA Panel Demo\g<2>',
+            s,
+            flags=re.S
+          )
+          assert n==1
+          p.write_text(s)
+
+          print("PASS: Paquete Android")
+          print("PASS: Arquitectura ARM64")
+          print("PASS: Nombre IA Panel Demo")
+          PY
+
+      - name: Compilar APK
+        working-directory: llama.cpp/examples/llama.android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug \
+            --no-daemon --max-workers=2 --stacktrace
+
+      - name: Verificar APK
+        shell: bash
+        run: |
+          APK=$(find llama.cpp/examples/llama.android/app/build/outputs/apk/debug \
+            -name '*.apk' -type f -print -quit)
+
+          test -n "$APK"
+
+          mkdir -p resultado
+
+          cp "$APK" resultado/IA-Panel-Demo.apk
+
+          unzip -l resultado/IA-Panel-Demo.apk \
+            > resultado/contenido.txt
+
+          grep 'lib/arm64-v8a/' resultado/contenido.txt
+
+          sha256sum resultado/IA-Panel-Demo.apk
+
+          ls -lh resultado/IA-Panel-Demo.apk
+
+      - name: Guardar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: IA-Panel-Demo-V5
+          path: resultado/IA-Panel-Demo.apk
+          retention-days: 1
+          if-no-files-found: error
