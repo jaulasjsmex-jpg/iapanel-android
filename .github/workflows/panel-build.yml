@@ -3704,6 +3704,125 @@ jobs:
           p.write_text(s)
           print('PASS V30: tercer perfil optativo, copia y restauración, medición local; no se ejecutó inferencia.')
           IA_QUALITY30
+      - name: Camara y consultas de fotos V32
+        working-directory: llama.cpp/examples/llama.android
+        shell: bash
+        run: |
+          python3 <<'IA_VISION32'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          p=Path('app/src/main/java/com/example/llama/MainActivity.kt');s=p.read_text()
+          def rep(a,b):
+           global s
+           assert s.count(a)==1,'Plantilla incompatible: '+a[:120]
+           s=s.replace(a,b,1)
+          assert 'private fun v30Performance()' in s and 'private fun v28CurrentLocked()' in s
+          rep('    private fun v241Choose(){\n        if(!v18Imageedit||busy||v18DocBusy)return\n        v19Sheet(v241Label(),listOf(',r'''    // V32: camera and local OCR/labels. No image is sent to a text model.
+              private var v32Owner:String?=null
+              private var v32Last:Pair<String,String>?=null
+              private fun v32CameraFile()=File(File(cacheDir,"ia-v32-camera"),"capture.jpg")
+              private fun v32CanPhoto()=v18Imageedit&&!busy&&!v18DocBusy&&!v28CurrentLocked()&&!isFinishing&&!isDestroyed
+              private fun v32Camera(){
+                  if(!v32CanPhoto()||v32Owner!=null)return
+                  val file=v32CameraFile()
+                  try{
+                      require(file.parentFile?.let{it.isDirectory||it.mkdirs()}==true)
+                      if(file.exists())require(file.delete())
+                      require(file.createNewFile())
+                      val uri=androidx.core.content.FileProvider.getUriForFile(this,packageName+".ia_v32_camera",file)
+                      val intent=Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).apply{
+                          putExtra(android.provider.MediaStore.EXTRA_OUTPUT,uri)
+                          clipData=android.content.ClipData.newRawUri("photo",uri)
+                          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                      }
+                      v32Owner=v15Active
+                      startActivityForResult(intent,3201)
+                  }catch(e:Exception){v32Owner=null;file.delete();v18Toast("unavailable")}
+              }
+              private fun v32CameraResult(ok:Boolean){
+                  val owner=v32Owner;v32Owner=null
+                  val file=v32CameraFile()
+                  val uri=runCatching{androidx.core.content.FileProvider.getUriForFile(this,packageName+".ia_v32_camera",file)}.getOrNull()
+                  if(uri!=null)runCatching{revokeUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)}
+                  if(!ok||owner==null||owner!=v15Active||!v32CanPhoto()||uri==null||file.length() !in 1L..40_000_000L){file.delete();if(ok&&owner!=null&&v32CanPhoto())v18Toast("image_error");return}
+                  v241Read(uri,2413,file)
+              }
+              private fun v241Choose(){
+                  if(!v32CanPhoto()||v32Owner!=null)return
+                  val rows=mutableListOf(
+                      Triple("image",v178Label("Tomar foto","Take photo","Tirar foto"),{v32Camera()}),
+                      Triple("image",v178Label("Elegir foto y analizar","Choose and analyze photo","Escolher e analisar foto"),{v241Pick(2413)}),''')
+          rep('            Triple("image",v178Label("Identificar contenido","Identify contents","Identificar conteúdo"),{v241Pick(2412)})\n        ))','''            Triple("image",v178Label("Identificar contenido","Identify contents","Identificar conteúdo"),{v241Pick(2412)})
+                  )
+                  val last=v32Last
+                  if(modHistory&&last!=null&&last.first==v15Active){
+                      rows.add(Triple("image",v178Label("Preguntar sobre la última foto","Ask about last photo","Perguntar sobre a última foto"),{if(v32CanPhoto()&&v32Last==last&&last.first==v15Active)v241Review(last.second,2413)}))
+                      rows.add(Triple("close",v178Label("Olvidar última foto","Forget last photo","Esquecer última foto"),{v32Last=null}))
+                  }
+                  v19Sheet(v241Label(),rows)''')
+          # Explicit callback type allows all rows to return Unit.
+          rep('val rows=mutableListOf(\n            Triple("image",v178Label("Tomar foto"','val rows=mutableListOf<Triple<String,String,()->Unit>>(\n            Triple("image",v178Label("Tomar foto"')
+          rep('''        if(!v18Imageedit||busy||v18DocBusy)return
+                  try{startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),code)}catch(e:Exception){v18Toast("unavailable")}
+              }
+              private fun v241Read(uri:android.net.Uri,code:Int){
+                  if(!v18Imageedit||busy||v18DocBusy)return
+                  v18DocBusy=true''','''        if(!v32CanPhoto()||v32Owner!=null)return
+                  v32Owner=v15Active
+                  try{startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),code)}catch(e:Exception){v32Owner=null;v18Toast("unavailable")}
+              }
+              private fun v241Read(uri:android.net.Uri,code:Int,temporary:File?=null){
+                  if(!v32CanPhoto()){temporary?.delete();return}
+                  val owner=v15Active
+                  v32Last=null
+                  v18DocBusy=true''')
+          rep('val result=if(code==2411){',r'''val result=if(code==2413){
+                              val reader=com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
+                              val text=try{withContext(Dispatchers.IO){com.google.android.gms.tasks.Tasks.await(reader.process(source))}.text}catch(e:CancellationException){throw e}catch(e:Exception){""}finally{reader.close()}
+                              val labeler=com.google.mlkit.vision.label.ImageLabeling.getClient(com.google.mlkit.vision.label.defaults.ImageLabelerOptions.Builder().setConfidenceThreshold(0.65f).build())
+                              val labels=try{withContext(Dispatchers.IO){com.google.android.gms.tasks.Tasks.await(labeler.process(source))}.sortedByDescending{it.confidence}.take(8).joinToString(", "){it.text+" ("+(it.confidence*100).toInt()+"%)"}}catch(e:CancellationException){throw e}catch(e:Exception){""}finally{labeler.close()}
+                              listOfNotNull(text.takeIf{it.isNotBlank()}?.let{v178Label("Texto detectado:","Detected text:","Texto detectado:")+"\n"+it.take(12000)},labels.takeIf{it.isNotBlank()}?.let{v178Label("Posibles categorías:","Possible categories:","Possíveis categorias:")+"\n"+it}).joinToString("\n\n")
+                          }else if(code==2411){''')
+          rep('''                if(!isFinishing&&!isDestroyed){
+                              if(result.isBlank())Toast.makeText''','''                if(!isFinishing&&!isDestroyed&&owner==v15Active&&!v28CurrentLocked()){
+                              if(result.isBlank())Toast.makeText''')
+          rep('bitmap?.recycle();v18DocBusy=false;if(!isFinishing&&!isDestroyed)status.text=v178Label("IA lista","AI ready","IA pronta")','bitmap?.recycle();temporary?.delete();v18DocBusy=false;if(!isFinishing&&!isDestroyed)status.text=""')
+          rep('''    private fun v241Review(value:String,code:Int){
+                  val dialog''','''    private fun v241Review(value:String,code:Int){
+                  if(v28CurrentLocked()||busy||isFinishing||isDestroyed)return
+                  val owner=v15Active
+                  val dialog''')
+          rep('body.addView(v14CardLabel(if(code==2411)v178Label("Texto detectado.', 'body.addView(v14CardLabel(if(code==2413)v178Label("Revisa el texto y las categorías sugeridas. No es visión completa.","Review detected text and suggested categories. Not full vision.","Revise o texto e as categorias sugeridas. Não é visão completa.") else if(code==2411)v178Label("Texto detectado.')
+          rep('''        body.addView(v14CardLabel(v178Label("La foto no se envía.''','''        val question=EditText(this).apply{setTextColor(fg);setHintTextColor(v14Muted);hint=v178Label("¿Qué quieres saber?","What would you like to know?","O que você quer saber?");setSingleLine(false);maxLines=3;filters=arrayOf(android.text.InputFilter.LengthFilter(240));setPadding(dp(12),dp(8),dp(12),dp(8));background=v14Shape(v14Mix(bg,fg,0.08f),12)}
+                  body.addView(question,LinearLayout.LayoutParams(-1,-2))
+                  body.addView(v14CardLabel(v178Label("La foto no se envía.''')
+          start=s.index('            if(busy)return@v14Button\n            val a=minOf(field.selectionStart',s.index('    private fun v241Review('));end=s.index('\n        })',start)
+          s=s[:start]+r'''            if(busy||owner!=v15Active||v28CurrentLocked())return@v14Button
+                      val a=minOf(field.selectionStart,field.selectionEnd).coerceIn(0,field.length());val b=maxOf(field.selectionStart,field.selectionEnd).coerceIn(0,field.length())
+                      val chosen=(if(b>a)field.text.subSequence(a,b).toString() else field.text.toString()).trim()
+                      if(chosen.isBlank()||chosen.length>550){v25Toast(v178Label("Selecciona o edita hasta 550 caracteres.","Select or edit up to 550 characters.","Selecione ou edite até 550 caracteres."));return@v14Button}
+                      val q=question.text.toString().trim().ifBlank{v178Label("Explícame el contenido.","Explain the content.","Explique o conteúdo.")}
+                      val draft=v178Label("Usa solo estos datos de una foto; indica límites.\nDatos:\n","Use only these photo findings; state limits.\nFindings:\n","Use apenas estes dados da foto; indique limites.\nDados:\n")+chosen+v178Label("\nPregunta: ","\nQuestion: ","\nPergunta: ")+q
+                      if(draft.length>950){v25Toast(word("limit"));return@v14Button}
+                      if(modHistory&&owner.isNotBlank())v32Last=owner to chosen
+                      dialog.dismiss();v14Page("home");input.setText(draft);input.setSelection(input.length())'''+s[end:]
+          rep('if(requestCode in 2411..2412){if(resultCode==android.app.Activity.RESULT_OK)data?.data?.let{v241Read(it,requestCode)};return}','''if(requestCode==3201){v32CameraResult(resultCode==android.app.Activity.RESULT_OK);return}
+                  if(requestCode in 2411..2412 || requestCode==2413){val owner=v32Owner;v32Owner=null;if(resultCode==android.app.Activity.RESULT_OK&&owner!=null&&owner==v15Active&&v32CanPhoto())data?.data?.let{v241Read(it,requestCode)};return}''')
+          rep('if(id!=v15Active){saveHistory();v15Active=id;','if(id!=v15Active){v32Last=null;saveHistory();v15Active=id;')
+          rep('private fun v15New(){\n        if(busy)return','private fun v15New(){\n        if(busy)return\n        v32Last=null')
+          rep('val locked=v28CurrentLocked()\n        val mask=','val locked=v28CurrentLocked()\n        if(locked||v32Last?.first!=v15Active)v32Last=null\n        val mask=')
+          # Scoped camera file provider: no storage or camera permission is added.
+          manifest=Path('app/src/main/AndroidManifest.xml');ns='http://schemas.android.com/apk/res/android';ET.register_namespace('android',ns);tree=ET.parse(manifest);app=tree.getroot().find('application');assert app is not None
+          attr=lambda x:'{'+ns+'}'+x
+          assert not any(x.get(attr('authorities'))=='${applicationId}.ia_v32_camera' for x in app.findall('provider'))
+          provider=ET.SubElement(app,'provider',{attr('name'):'com.example.llama.V32CameraProvider',attr('authorities'):'${applicationId}.ia_v32_camera',attr('exported'):'false',attr('grantUriPermissions'):'true'})
+          ET.SubElement(provider,'meta-data',{attr('name'):'android.support.FILE_PROVIDER_PATHS',attr('resource'):'@xml/ia_v32_camera_paths'})
+          paths=Path('app/src/main/res/xml');paths.mkdir(parents=True,exist_ok=True)
+          (paths/'ia_v32_camera_paths.xml').write_text('<paths xmlns:android="http://schemas.android.com/apk/res/android"><cache-path name="capture" path="ia-v32-camera/" /></paths>\n')
+          (p.parent/'V32CameraProvider.kt').write_text('package com.example.llama\n\nclass V32CameraProvider : androidx.core.content.FileProvider()\n')
+          tree.write(manifest,encoding='utf-8',xml_declaration=True);p.write_text(s)
+          print('PASS V32: camera, private cache, local OCR/labels, editable question, chat-scoped approved excerpt')
+          IA_VISION32
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
