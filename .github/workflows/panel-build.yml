@@ -2455,6 +2455,111 @@ jobs:
           (p.parent/'V24Route.kt').write_text(ROUTE)
           print('PASS: V24 rutas, contexto acotado, fecha/hora, traduccion y modelos guardados')
           IA_ADAPTIVE24
+      - name: Vision local V24.1
+        working-directory: llama.cpp/examples/llama.android
+        shell: bash
+        run: |
+          python3 <<'IA_VISION241'
+          from pathlib import Path
+          p=Path('app/src/main/java/com/example/llama/MainActivity.kt')
+          s=p.read_text()
+          def rep(a,b):
+           global s
+           assert s.count(a)==1,'Plantilla incompatible: '+a[:100]
+           s=s.replace(a,b,1)
+          assert 'private fun v24Search()' in s and 'private fun v23Transfer(' in s
+          rep('    private fun v171More(){',r'''    // V24.1: bundled, on-device text recognition and basic image labeling.
+              private fun v241Label()=v178Label("Analizar foto","Analyze photo","Analisar foto")
+              private fun v241Choose(){
+                  if(!v18Imageedit||busy||v18DocBusy)return
+                  v19Sheet(v241Label(),listOf(
+                      Triple("file",v178Label("Leer texto de una foto","Read text from photo","Ler texto da foto"),{v241Pick(2411)}),
+                      Triple("image",v178Label("Identificar contenido","Identify contents","Identificar conteúdo"),{v241Pick(2412)})
+                  ))
+              }
+              private fun v241Pick(code:Int){
+                  if(!v18Imageedit||busy||v18DocBusy)return
+                  try{startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),code)}catch(e:Exception){v18Toast("unavailable")}
+              }
+              private fun v241Read(uri:android.net.Uri,code:Int){
+                  if(!v18Imageedit||busy||v18DocBusy)return
+                  v18DocBusy=true
+                  status.text=v178Label("Analizando foto…","Analyzing photo…","Analisando foto…")
+                  lifecycleScope.launch{
+                      var bitmap:android.graphics.Bitmap?=null
+                      var closeClient:(()->Unit)?=null
+                      try{
+                          val image=withContext(Dispatchers.IO){
+                              // Check dimensions before decode; no broad storage permissions.
+                              val bounds=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                              contentResolver.openInputStream(uri)?.use{android.graphics.BitmapFactory.decodeStream(it,null,bounds)}
+                              require(bounds.outWidth>0&&bounds.outHeight>0&&bounds.outWidth.toLong()*bounds.outHeight<=100_000_000L)
+                              if(android.os.Build.VERSION.SDK_INT>=28){
+                                  val src=android.graphics.ImageDecoder.createSource(contentResolver,uri)
+                                  android.graphics.ImageDecoder.decodeBitmap(src){decoder,info,_->
+                                      val size=info.size;val ratio=minOf(1.0,2048.0/maxOf(size.width,size.height))
+                                      decoder.setTargetSize(maxOf(1,(size.width*ratio).toInt()),maxOf(1,(size.height*ratio).toInt()));decoder.allocator=android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                                  }
+                              }else{
+                                  var sample=1;while(maxOf(bounds.outWidth,bounds.outHeight)/sample>2048)sample*=2
+                                  val opts=android.graphics.BitmapFactory.Options().apply{inSampleSize=sample;inPreferredConfig=android.graphics.Bitmap.Config.ARGB_8888}
+                                  contentResolver.openInputStream(uri)?.use{android.graphics.BitmapFactory.decodeStream(it,null,opts)}?:error("image")
+                              }
+                          }
+                          bitmap=image
+                          val source=com.google.mlkit.vision.common.InputImage.fromBitmap(image,0)
+                          val result=if(code==2411){
+                              val reader=com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS)
+                              closeClient={reader.close()}
+                              withContext(Dispatchers.IO){com.google.android.gms.tasks.Tasks.await(reader.process(source))}.text
+                          }else{
+                              val labeler=com.google.mlkit.vision.label.ImageLabeling.getClient(com.google.mlkit.vision.label.defaults.ImageLabelerOptions.Builder().setConfidenceThreshold(0.65f).build())
+                              closeClient={labeler.close()}
+                              withContext(Dispatchers.IO){com.google.android.gms.tasks.Tasks.await(labeler.process(source))}.sortedByDescending{it.confidence}.take(8).joinToString("\n"){it.text+" ("+(it.confidence*100).toInt()+"%)"}
+                          }
+                          if(!isFinishing&&!isDestroyed){
+                              if(result.isBlank())Toast.makeText(this@MainActivity,v178Label("No se reconoció contenido. Prueba otra foto.","No content recognized. Try another photo.","Nenhum conteúdo reconhecido. Tente outra foto."),Toast.LENGTH_LONG).show()
+                              else v241Review(result,code)
+                          }
+                      }catch(e:CancellationException){throw e}catch(e:Exception){if(!isFinishing&&!isDestroyed)v18Toast("image_error")}
+                      finally{try{closeClient?.invoke()}catch(_:Exception){};bitmap?.recycle();v18DocBusy=false;if(!isFinishing&&!isDestroyed)status.text=v178Label("IA lista","AI ready","IA pronta")}
+                  }
+              }
+              private fun v241Review(value:String,code:Int){
+                  val dialog=android.app.Dialog(this,if(fg==Color.BLACK)android.R.style.Theme_Material_Light_NoActionBar else android.R.style.Theme_Material_NoActionBar)
+                  val body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(12),dp(16),dp(16));setBackgroundColor(bg)}
+                  val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
+                  header.addView(v171IconButton("back",v178Label("Cerrar","Close","Fechar")){dialog.dismiss()},LinearLayout.LayoutParams(dp(48),dp(48)))
+                  header.addView(v14CardLabel(v241Label(),20f),LinearLayout.LayoutParams(0,-2,1f));body.addView(header)
+                  body.addView(v14CardLabel(if(code==2411)v178Label("Texto detectado. Corrige las fórmulas antes de consultar.","Detected text. Correct formulas before asking.","Texto detectado. Corrija as fórmulas antes de consultar.") else v178Label("Posibles categorías (en inglés). No es una identificación exacta.","Possible categories (in English). Not an exact identification.","Categorias possíveis (em inglês). Não é uma identificação exata."),14f))
+                  val field=EditText(this).apply{setTextColor(fg);setText(value.take(16000));setSelectAllOnFocus(false);setHorizontallyScrolling(false);gravity=android.view.Gravity.TOP;setPadding(dp(12),dp(12),dp(12),dp(12));background=v14Shape(v14Mix(bg,fg,0.08f),16)}
+                  body.addView(field,LinearLayout.LayoutParams(-1,0,1f).apply{topMargin=dp(12);bottomMargin=dp(12)})
+                  body.addView(v14CardLabel(v178Label("La foto no se envía. Si consultas en línea, el texto que apruebes puede enviarse al servidor.","The photo is not sent. If you ask online, the approved text may be sent to the server.","A foto não é enviada. Se consultar online, o texto aprovado pode ser enviado ao servidor."),13f))
+                  body.addView(v14Button(v178Label("Preparar consulta","Prepare question","Preparar consulta"),true){
+                      if(busy)return@v14Button
+                      val a=minOf(field.selectionStart,field.selectionEnd).coerceAtLeast(0);val b=maxOf(field.selectionStart,field.selectionEnd).coerceAtLeast(0)
+                      val chosen=if(b>a)field.text.subSequence(a,b).toString() else field.text.toString()
+                      if(chosen.isBlank()||chosen.length>700){Toast.makeText(this,v178Label("Selecciona hasta 700 caracteres para la consulta.","Select up to 700 characters for the question.","Selecione até 700 caracteres para a consulta."),Toast.LENGTH_LONG).show();return@v14Button}
+                      val draft=if(code==2411)v178Label("Ayúdame con este texto de una foto. Explica paso a paso si es un ejercicio:\n","Help me with this text from a photo. Explain step by step if it is an exercise:\n","Ajude com este texto de uma foto. Explique passo a passo se for um exercício:\n") else v178Label("Explica estas posibles categorías detectadas en una foto. No supongas detalles que no aparecen:\n","Explain these possible categories detected in a photo. Do not assume missing details:\n","Explique estas possíveis categorias detectadas em uma foto. Não suponha detalhes ausentes:\n")
+                      dialog.dismiss();v14Page("home");input.setText(draft+chosen);input.setSelection(input.length())
+                  })
+                  dialog.setContentView(body);dialog.show();dialog.window?.apply{setLayout(-1,-1);setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bg));statusBarColor=bg;navigationBarColor=bg;setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)};body.isFocusableInTouchMode=true;body.requestFocus()
+              }
+              private fun v171More(){''')
+          rep('        if(v18Imageedit)add("image",v18Label("imageedit")){v18Pick(true)}','        if(v18Imageedit){add("image",v241Label()){v241Choose()};add("image",v18Label("imageedit")){v18Pick(true)}}')
+          rep('if(v18Imageedit)keys.add("v18_imageedit");','if(v18Imageedit){keys.add("vision_v241");keys.add("v18_imageedit")};')
+          rep('fun label(key:String)=if(key=="search_public_v24")','fun label(key:String)=if(key=="vision_v241")v241Label() else if(key=="search_public_v24")')
+          rep('when(key){"search_public_v24"->v24Search();','when(key){"vision_v241"->v241Choose();"search_public_v24"->v24Search();')
+          rep('"v18_imageedit"->"image";','"vision_v241","v18_imageedit"->"image";')
+          rep('        super.onActivityResult(requestCode,resultCode,data)\n','        super.onActivityResult(requestCode,resultCode,data)\n        if(requestCode in 2411..2412){if(resultCode==android.app.Activity.RESULT_OK)data?.data?.let{v241Read(it,requestCode)};return}\n')
+          # Both Gradle dialects accept implementation("..."). No dynamic versions.
+          files=[f for f in (Path('app/build.gradle.kts'),Path('app/build.gradle')) if f.is_file()]
+          assert len(files)==1,'Gradle app no reconocido'
+          g=files[0]; gradle=g.read_text();assert 'com.google.mlkit:text-recognition' not in gradle and 'com.google.mlkit:image-labeling' not in gradle
+          p.write_text(s)
+          g.write_text(gradle+'\n// IA V24.1 bundled models\ndependencies {\n    implementation("com.google.mlkit:text-recognition:16.0.1")\n    implementation("com.google.mlkit:image-labeling:17.0.9")\n}\n')
+          print('PASS: V24.1 vision local, revision antes de enviar y dependencias fijadas')
+          IA_VISION241
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
