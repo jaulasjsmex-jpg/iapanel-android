@@ -3647,6 +3647,63 @@ jobs:
           '''))
           print("PASS: V29 exportacion local PDF, DOCX y PPTX")
           IA_DOCS29
+      - name: Motor avanzado y medicion V30
+        working-directory: llama.cpp/examples/llama.android
+        shell: bash
+        run: |
+          python3 <<'IA_QUALITY30'
+          from pathlib import Path
+          import re
+          p=Path('app/src/main/java/com/example/llama/MainActivity.kt');s=p.read_text()
+          def rep(a,b):
+              global s
+              assert s.count(a)==1,'Plantilla incompatible: '+a[:140]
+              s=s.replace(a,b,1)
+          assert 'private fun v29Open()' in s and 'private fun v28CurrentLocked()' in s
+          # New, optional GGUF. Keep every existing profile, filename, and digest.
+          match=re.search(r'(?m)^    private val standard = Profile\([^\n]+\)$',s)
+          assert match and 'assistant-standard-v1' in match.group(0)
+          profile='    private val advanced30 = Profile("assistant-instruct4b-v30",2500000000L,2800000000L,"2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e","https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/5ba9dff45461e5bab86959be7d585609fe9e6bc3/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf",7500000000L,4500000000L)'
+          s=s[:match.end()]+'\n'+profile+s[match.end():]
+          rep('val profiles=listOf(standard,lite)','val profiles=listOf(standard,lite,advanced30)')
+          rep('for(p in listOf(standard,lite)){','for(p in listOf(standard,lite,advanced30)){')
+          rep('private fun v21ModelName(p:Profile)=if(p==standard)v178Label("Equilibrada","Balanced","Equilibrada") else v178Label("Ligera","Light","Leve")','private fun v21ModelName(p:Profile)=when(p){advanced30->v178Label("Avanzada 4B (experimental)","Advanced 4B (experimental)","Avançada 4B (experimental)");standard->v178Label("Equilibrada","Balanced","Equilibrada");else->v178Label("Ligera","Light","Leve")}')
+          # The new model participates in the same backup, restore, checksum and storage accounting.
+          rep('for(p in listOf(lite,standard)){val f=File(noBackupFilesDir,p.file+".gguf");','for(p in listOf(lite,standard,advanced30)){val f=File(noBackupFilesDir,p.file+".gguf");')
+          rep('requestCode in 2301..2304','requestCode in 2301..2306')
+          rep('for((i,p) in listOf(lite,standard).withIndex()){','for((i,p) in listOf(lite,standard,advanced30).withIndex()){')
+          rep('v23PickFile(i+2301,p)','v23PickFile(if(i==2)2305 else i+2301,p)')
+          rep('v23PickFile(i+2303,p)','v23PickFile(if(i==2)2306 else i+2303,p)')
+          rep('val export=code<=2302\n','val export=code<=2302||code==2305\n')
+          rep('val export=code<=2302;val selected=if(code==2301||code==2303)lite else standard','val export=code<=2302||code==2305;val selected=when(code){2301,2303->lite;2302,2304->standard;2305,2306->advanced30;else->return}')
+          # Non-thinking-only model: avoid the Qwen3 hybrid control suffix on this profile.
+          rep('+request+"\\n/no_think").collect{token->','+request+(if(profile==advanced30)"" else "\\n/no_think")).collect{token->')
+          # Measure first visible output and total duration for the generation, not download or model loading.
+          rep('val started=android.os.SystemClock.elapsedRealtime()','val started=android.os.SystemClock.elapsedRealtime();var firstVisible=0L')
+          rep('val visible=V178Visible.clean(answer.toString());','val visible=V178Visible.clean(answer.toString());if(firstVisible==0L&&visible.isNotBlank())firstVisible=android.os.SystemClock.elapsedRealtime()-started;')
+          rep('android.util.Log.i("IAPanelV27","local duration_ms="+(android.os.SystemClock.elapsedRealtime()-started)+" accepted="+completed)','''val totalMs=android.os.SystemClock.elapsedRealtime()-started
+                                  val key="v30_perf_"+profile.file
+                                  prefs.edit().putLong(key+"_first",firstVisible).putLong(key+"_total",totalMs).putBoolean(key+"_ok",completed).apply()
+                                  android.util.Log.i("IAPanelV30","profile="+profile.file+" first_ms="+firstVisible+" total_ms="+totalMs+" accepted="+completed)''')
+          rep('val actions=mutableListOf("model","backup_models","select_model");','val actions=mutableListOf("model","backup_models","select_model","performance_v30");')
+          rep('"backup_models"->v178Label("Guardar o restaurar modelos","Back up or restore models","Salvar ou restaurar modelos");else->word(it)','"backup_models"->v178Label("Guardar o restaurar modelos","Back up or restore models","Salvar ou restaurar modelos");"performance_v30"->v178Label("Rendimiento de IA","AI performance","Desempenho da IA");else->word(it)')
+          rep('if(actions[index]=="backup_models"){v23BackupMenu();return@setItems}','if(actions[index]=="backup_models"){v23BackupMenu();return@setItems}\n            if(actions[index]=="performance_v30"){v30Performance();return@setItems}')
+          rep('    private fun showSettings(){',r'''    private fun v30Performance(){
+                  if(busy)return
+                  val body=listOf(lite,standard,advanced30).joinToString("\n\n"){p->
+                      val key="v30_perf_"+p.file
+                      val first=prefs.getLong(key+"_first",0L);val total=prefs.getLong(key+"_total",0L)
+                      val stored=File(noBackupFilesDir,p.file+".gguf").isFile
+                      val name=v21ModelName(p)+if(stored)" ✓" else ""
+                      if(total<=0L) name+"\n"+v178Label("Sin mediciones","No measurements","Sem medições")
+                      else name+"\n"+v178Label("Primer texto: ","First text: ","Primeiro texto: ")+(if(first>0L)"${first} ms" else "—")+"\n"+v178Label("Duración: ","Duration: ","Duração: ")+"${total} ms\n"+(if(prefs.getBoolean(key+"_ok",false))v178Label("Respuesta aceptada por filtros básicos","Accepted by basic filters","Aceita pelos filtros básicos")else v178Label("Interrumpida o rechazada","Interrupted or rejected","Interrompida ou rejeitada"))
+                  }
+                  AlertDialog.Builder(this).setTitle(v178Label("Rendimiento de IA","AI performance","Desempenho da IA")).setMessage(body).setPositiveButton(android.R.string.ok,null).show()
+              }
+              private fun showSettings(){''')
+          p.write_text(s)
+          print('PASS V30: tercer perfil optativo, copia y restauración, medición local; no se ejecutó inferencia.')
+          IA_QUALITY30
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
