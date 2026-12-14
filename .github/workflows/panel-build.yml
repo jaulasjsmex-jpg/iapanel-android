@@ -1456,7 +1456,7 @@ jobs:
           done
           python3 "$helper" stage "${variants[@]}"
           echo 'enabled=true' >> "$GITHUB_OUTPUT"
-      - name: Interfaz y chat V17.1
+      - name: Interfaz y chat V17.11.1 compatible
         working-directory: llama.cpp/examples/llama.android
         env:
           VISUAL_JSON: ${{ inputs.visual }}
@@ -1478,14 +1478,14 @@ jobs:
               private val v171Flush=Runnable{v171Pending=false;v171StreamNow()}
               private var v171StreamText=StringBuilder()
               private var v171Displayed=0
-              private fun v171Label(key:String)=getString(resources.getIdentifier("ia_v171_"+key,"string",packageName))
+              private fun v171Label(key:String)=when(key){"menu"->getString(R.string.ia_v171_menu);"more"->getString(R.string.ia_v171_more);"all_chats"->getString(R.string.ia_v171_all_chats);else->key}
               private fun v171IconButton(key:String,label:String,action:()->Unit):Button=v14Button(""){action()}.apply{
                   contentDescription=label;minWidth=dp(48);minimumWidth=dp(48);minHeight=dp(48);minimumHeight=dp(48)
                   background=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(v14Mix(bg,fg,0.15f)),v14Shape(bg,24),null)
                   v171Icon(this,key,fg);setPadding(dp(12),dp(12),dp(12),dp(12))
               }
               private fun v171Icon(b:Button,key:String,tint:Int){
-                  val id=resources.getIdentifier("ia_v171_"+key,"drawable",packageName);val d=if(id!=0)getDrawable(id)?.mutate() else null
+                  val id=resources.getIdentifier("ia_v171_"+key,"drawable",packageName);val d=if(id!=0)runCatching{getDrawable(id)?.mutate()}.getOrNull() else null
                   d?.setTint(tint);b.setCompoundDrawablesRelativeWithIntrinsicBounds(null,d,null,null);b.compoundDrawablePadding=0
               }
               private fun v171Menu(){
@@ -1496,7 +1496,7 @@ jobs:
                   fun item(label:String,action:()->Unit){body.addView(v14Button(label){dialog.dismiss();action()},LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(6)})}
                   body.addView(v14CardLabel(visual("assistant",getString(R.string.app_name)),22f))
                   item(v14Label("home")){v14Page("home")}
-                  if(testMode)item(v14Label("new_chat")){v14Page("home");v15New()}
+                  item(v14Label("new_chat")){v14Page("home");v15New()}
                   item(v16Label("tools")){v14Page("tools")}
                   item(v14Label("premium")){v14Page("premium")}
                   item(v14Label("settings")){v14Page("settings")}
@@ -1518,8 +1518,8 @@ jobs:
                       val intro=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=android.view.Gravity.CENTER;setPadding(dp(12),dp(40),dp(12),dp(24))}
                       intro.addView(v14CardLabel(v15Welcome(),25f).apply{gravity=android.view.Gravity.CENTER;setTypeface(typeface,Typeface.BOLD);setTextColor(fg)})
                       if(modCode)intro.addView(v14Button(v17Label("title")){v17Open()},LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(16)})
-                      if(modTranslate&&testMode)intro.addView(v14Button(v16Label("translate_tool")){if(!busy){input.setText(v16Label("translate_prompt"));input.setSelection(input.length());input.requestFocus()}},LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(8)})
-                      v171Messages.addView(intro,LinearLayout.LayoutParams(-1,-1));return
+                      if(modTranslate)intro.addView(v14Button(v16Label("translate_tool")){if(!busy){input.setText(v16Label("translate_prompt"));input.setSelection(input.length());input.requestFocus()}},LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(8)})
+                      intro.addView(v14Button(v16Label("local")){v179Select()},LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(8)});v171Messages.addView(intro,LinearLayout.LayoutParams(-1,-1));return
                   }
                   for(t in turns){
                       val user=t.role=="user";val row=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=if(user)android.view.Gravity.END else android.view.Gravity.START;setPadding(0,dp(8),0,dp(14))}
@@ -1547,7 +1547,7 @@ jobs:
               private fun v171StreamNow(){
                   val follow=v171NearEnd();val target=v171Last?:return
                   // Replace formatted initial text once, then append only newly received characters.
-                  if(v171Displayed==0){target.text=v171StreamText.toString();v171Displayed=v171StreamText.length}
+                  if(v171Displayed==0||v171Displayed>v171StreamText.length){target.text=v171StreamText.toString();v171Displayed=v171StreamText.length}
                   else if(v171Displayed<v171StreamText.length){target.append(v171StreamText.substring(v171Displayed));v171Displayed=v171StreamText.length}
                   if(follow)v171ToEnd()
               }
@@ -1556,10 +1556,10 @@ jobs:
                   val labels=mutableListOf<String>();val actions=mutableListOf<()->Unit>()
                   fun add(label:String,action:()->Unit){labels.add(label);actions.add(action)}
                   add(v16Label("tools")){v14Page("tools")};if(modCode)add(v17Label("title")){v17Open()}
-                  if(modTranslate&&testMode)add(v16Label("translate_tool")){input.setText(v16Label("translate_prompt"));input.setSelection(input.length());input.requestFocus()}
+                  if(modTranslate)add(v16Label("translate_tool")){input.setText(v16Label("translate_prompt"));input.setSelection(input.length());input.requestFocus()}
                   if(modCopy){add(word("copy")){v171Copy(v16Raw)};add(v16Label("copy_code")){v16CopyCode()}}
                   if(modShare)add(word("share")){startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,v16Raw),word("share")))}
-                  add(word("settings")){v14Page("settings")}
+                  add(v178Label("Modo de IA","AI mode","Modo de IA")){v179Select()};add(v16Label("local")){showSettings()};add(word("settings")){v14Page("settings")}
                   AlertDialog.Builder(this).setItems(labels.toTypedArray()){_,i->actions[i]()}.setNegativeButton(android.R.string.cancel,null).show()
               }
           '''
@@ -1580,39 +1580,54 @@ jobs:
               }
           }
           '''
-          # Keep old raw formatting and data schema; the hidden TextView is no longer necessary for streaming.
-          rep('        chat.text=out\n','        chat.text=out\n        v171Render()\n')
-          rep('        v16SetRaw(v15Load())\n        scroll=ScrollView(this).apply {isFillViewport=true;addView(chat);clipToPadding=false};','        v171Messages=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(2),dp(8),dp(2),dp(8))}\n        scroll=ScrollView(this).apply {isFillViewport=true;addView(v171Messages);clipToPadding=false;isVerticalScrollBarEnabled=false};')
-          rep('v14Home.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))','v14Home.addView(scroll,LinearLayout.LayoutParams(-1,0,1f));v16SetRaw(v15Load())')
-          rep('        top.addView(v14Title,LinearLayout.LayoutParams(0,-2,1f))','        v171MenuButton=v171IconButton("menu",v171Label("menu")){v171Menu()};top.addView(v171MenuButton,LinearLayout.LayoutParams(dp(48),dp(48)))\n        v14Title.gravity=android.view.Gravity.CENTER;v14Title.textSize=19f\n        top.addView(v14Title,LinearLayout.LayoutParams(0,-2,1f))')
-          rep('v14New=v14Button(v14Label("new_chat")){v15New()};v14Icon(v14New,"new",fg);top.addView(v14New,LinearLayout.LayoutParams(-2,-2))','v14New=v171IconButton("new",v14Label("new_chat")){v14Page("home");v15New()};top.addView(v14New,LinearLayout.LayoutParams(dp(48),dp(48)))')
-          rep('background=v14Shape(v14Surface,14)};v14Home.addView(status)','gravity=android.view.Gravity.CENTER;maxLines=3};v14Home.addView(status)')
-          # Compact composer; old settings field remains initialized and is still used by controls().
-          a=s.index('        val tools=LinearLayout(this).apply',s.index('override fun onCreate'));b=s.index('        v14Nav=LinearLayout(this)',a)
-          old=s[a:b];assert 'v17Open()' in old and 'send=v14Button' in old
-          s=s[:a]+r'''        settings=v171IconButton("plus",v171Label("more")){v171More()}
+          # V17.8 already changed the entire onCreate layout and streaming.
+          assert 'private fun v179Send(' in s and 'private fun v178More(' in s and 'private fun v175Start(' in s and 'root.windowInsetsController' in s
+          # Drop the obsolete landing visibility logic: the new renderer owns its own intro.
+          a=s.index('        chat.text=out\n');b=s.index('\n',s.index('if(::v178Landing.isInitialized)',a))
+          assert 'chat.visibility=if(empty)' in s[a:b]
+          s=s[:a]+'        chat.text=out\n        v171Render()'+s[b:]
+          # Replace only the old title buttons and the home layout, leaving safe startup and page container intact.
+          a=s.index('        val menu=v14Button("☰")');b=s.index('        top.addView(v14Title,LinearLayout.LayoutParams(0,-2,1f))',a)
+          s=s[:a]+r'''        v171MenuButton=v171IconButton("menu",v171Label("menu")){v171Menu()};top.addView(v171MenuButton,LinearLayout.LayoutParams(dp(48),dp(48)))
+                  v14Title.gravity=android.view.Gravity.CENTER;v14Title.textSize=19f
+          '''+s[b:]
+          a=s.index('v14New=v14Button("+"){v15New()}');b=s.index('top.addView(v14New,LinearLayout.LayoutParams(dp(48),dp(48)))',a)+len('top.addView(v14New,LinearLayout.LayoutParams(dp(48),dp(48)))')
+          s=s[:a]+'v14New=v171IconButton("new",v14Label("new_chat")){v14Page("home");v15New()};top.addView(v14New,LinearLayout.LayoutParams(dp(48),dp(48)))'+s[b:]
+          a=s.index('        status=text(12f).apply',s.index('private fun v175Start('));b=s.index('        v14Nav=LinearLayout(this)',a)
+          assert 'addView(content)' in s[a:b] and 'v178More()' in s[a:b]
+          s=s[:a]+r'''        status=text(12f).apply{setTextColor(v14Muted);setTextIsSelectable(false);gravity=android.view.Gravity.CENTER;maxLines=3};v14Home.addView(status)
+                  chat=text(16f)
+                  v171Messages=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(2),dp(8),dp(2),dp(8))}
+                  scroll=ScrollView(this).apply{isFillViewport=true;addView(v171Messages);clipToPadding=false;isVerticalScrollBarEnabled=false}
+                  v14Home.addView(scroll,LinearLayout.LayoutParams(-1,0,1f));v16SetRaw(v15Load())
+                  settings=v171IconButton("plus",v171Label("more")){v171More()}
                   v14Actions=LinearLayout(this).apply{visibility=View.GONE}
                   val composer=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.BOTTOM;setPadding(dp(4),dp(4),dp(4),dp(4));background=v14Shape(v14Surface,30,v14Mix(bg,fg,0.13f))}
                   composer.addView(settings,LinearLayout.LayoutParams(dp(48),dp(48)))
                   input=EditText(this).apply{hint=visual("placeholder",word("hint"));maxLines=6;minLines=1;inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;setTextColor(fg);setHintTextColor(v14Muted);textSize=16f;background=null;setPadding(dp(4),dp(13),dp(4),dp(13))}
                   composer.addView(input,LinearLayout.LayoutParams(0,-2,1f))
-                  send=v14Button("",true){if(busy){if(phase=="generation"||phase=="download")work?.cancel()}else if(ready)ask()else prepare(false)}
+                  send=v14Button("",true){v179Send()}
                   composer.addView(send,LinearLayout.LayoutParams(dp(48),dp(48)));v14Home.addView(composer,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(4);bottomMargin=dp(6)})
                   input.addTextChangedListener(object:android.text.TextWatcher{override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){};override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){if(::send.isInitialized)v171SendStyle()};override fun afterTextChanged(s:android.text.Editable?){} })
           '''+s[b:]
-          # Sidebar replaces bottom navigation. Existing page and settings callbacks still work.
+          # Remove old bottom navigation (including separator) but preserve the post-attach system bars fix.
+          a=s.index('        v14Nav=LinearLayout(this)',s.index('private fun v175Start('));b=s.index('        root.addView(v14Nav);setContentView(root);v14Page("home")',a)
+          assert 'v14Tabs.add' in s[a:b]
+          s=s[:a]+'        v14Nav=LinearLayout(this)\n'+s[b:]
           rep('root.addView(v14Nav);setContentView(root);v14Page("home")','setContentView(root);v14Page("home")')
           rep('        if(busy)return\n        v14Selected=page','        if(busy)return\n        v14Selected=page\n        if(::v14Title.isInitialized)v14Title.text=if(page=="home")visual("assistant",getString(R.string.app_name)) else if(page=="tools")v16Label("tools") else if(page=="detail")v14Label("settings") else v14Label(page)')
-          rep('        send.text = word(when { phase=="generation" -> "stop"; phase=="download" -> "pause"; ready -> "send"; else -> "prepare" })','        if(::v171MenuButton.isInitialized)v171MenuButton.isEnabled=!busy\n        v171SendStyle()')
+          a=s.index('        val canSend=v179CanLocal()||v179Mode!="local";val label=word(when { phase=="generation"');b=s.index('\n',s.index('send.layoutParams=LinearLayout.LayoutParams',a))
+          assert 'send.contentDescription=label' in s[a:b]
+          s=s[:a]+'        if(::v171MenuButton.isInitialized)v171MenuButton.isEnabled=!busy\n        v171SendStyle()'+s[b:]
           UI+=r'''    private fun v171SendStyle(){
-                  val key=when{phase=="generation"->"stop";phase=="download"->"pause";ready->"send";else->"prepare"}
-                  send.text="";send.contentDescription=word(key);send.isEnabled=testMode&&(!busy||phase=="generation"||phase=="download")&&(!ready||busy||input.text.isNotBlank())
+                  val canSend=v179CanLocal()||v179Mode!="local";val key=when{phase=="generation"->"stop";phase=="download"->"pause";canSend->"send";else->"prepare"}
+                  send.text="";send.contentDescription=word(key);send.isEnabled=(!busy||phase=="generation"||phase=="download")&&(!canSend||busy||input.text.isNotBlank())
                   val fill=if(send.isEnabled)fg else v14Mix(bg,fg,0.18f);send.background=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(v14Mix(bg,fg,0.35f)),v14Shape(fill,24),null)
                   send.setPadding(dp(12),dp(12),dp(12),dp(12));v171Icon(send,key,if(send.isEnabled)bg else v14Muted)
               }
               @Suppress("DEPRECATION") override fun onBackPressed(){if(v14Selected!="home"&&!busy)v14Page("home")else super.onBackPressed()}
           '''
-          rep('v16Raw+=token;chat.append(token);scroll.post{scroll.fullScroll(View.FOCUS_DOWN)}','v16Raw+=token;v171Stream(token)')
+          rep('answer.append(token);v16Raw=prefix+V178Visible.clean(answer.toString());val now=android.os.SystemClock.uptimeMillis();if(now-v178LastPaint>=120){v178LastPaint=now;v16Render();scroll.post{scroll.fullScroll(View.FOCUS_DOWN)}}','answer.append(token);val visible=V178Visible.clean(answer.toString());v16Raw=prefix+visible;v171StreamText=StringBuilder(visible);if(!v171Pending){v171Pending=true;v171Messages.postDelayed(v171Flush,100)}')
           rep('finally{v16Render();saveHistory();busy=false;phase="idle";controls()}','finally{val follow=v171NearEnd();val position=scroll.scrollY;busy=false;phase="idle";v16Render();saveHistory();controls();if(follow)v171ToEnd()else scroll.post{scroll.scrollTo(0,position)}}')
           rep('        v16SetRaw(v16Raw+"\\n\\n"+word("you")+": "+prompt+"\\n\\n"+word("assistant")+": ")','        v16SetRaw(v16Raw+"\\n\\n"+word("you")+": "+prompt+"\\n\\n"+word("assistant")+": ");v171ToEnd()')
           rep('override fun onDestroy(){work?.cancel();','override fun onDestroy(){if(::v171Messages.isInitialized)v171Messages.removeCallbacks(v171Flush);work?.cancel();')
@@ -1624,7 +1639,7 @@ jobs:
           icons={'menu':'M3,6h18v2H3z M3,11h12v2H3z M3,16h18v2H3z','new':'M4,4h12v2H6v12h12v-8h2v10H4z M13,11l-1,4 4,-1 6,-6 -3,-3z','plus':'M11,4h2v7h7v2h-7v7h-2v-7H4v-2h7z','send':'M12,3l8,8 -1.5,1.5L13,7v14h-2V7l-5.5,5.5L4,11z','stop':'M7,7h10v10H7z','pause':'M7,5h4v14H7z M13,5h4v14h-4z','prepare':'M11,3h2v10l4,-4 1.4,1.4L12,17l-6.4,-6.6L7,9l4,4z M4,19h16v2H4z','copy':'M8,7h13v15H8z M3,2h13v3H6v12H3z','code':'M8,5l-7,7 7,7 1.5,-1.5L4,12l5.5,-5.5z M16,5l7,7 -7,7 -1.5,-1.5L20,12l-5.5,-5.5z'}
           draw=app/'res/drawable';draw.mkdir(exist_ok=True)
           for k,d in icons.items():(draw/('ia_v171_'+k+'.xml')).write_text('<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="'+d+'"/></vector>')
-          print('PASS: V17.1 interfaz, menu lateral, mensajes y streaming agrupado')
+          print('PASS: V17.11.1 interfaz compatible con V17.9 hibrido')
           PYCODE171
       - name: Herramientas locales integradas V18
         working-directory: llama.cpp/examples/llama.android
@@ -1737,6 +1752,9 @@ jobs:
            if q is None:q=ET.Element('queries');root.insert(0,q)
            if not any(a.get('{'+ns+'}name')=='android.intent.action.TTS_SERVICE' for a in q.findall('intent/action')):ET.SubElement(ET.SubElement(q,'intent'),'action',{'{'+ns+'}name':'android.intent.action.TTS_SERVICE'})
            tree.write(manifest,encoding='utf-8',xml_declaration=True)
+          # V17.11: etiquetas de herramientas V18
+          rep('val b=v14Button(v16Label(key)){open(key)}','val b=v14Button(if(key.startsWith("v18_"))v18Label(key.removePrefix("v18_")) else v16Label(key)){open(key)}')
+          rep('for(key in v18Tools())add(v16Label(key))','for(key in v18Tools())add(v18Label(key.removePrefix("v18_")))')
           p.write_text(s)
           lang=raw.get('language','es');i={'es':0,'en':1,'pt':2}.get(lang,0)
           labels={
