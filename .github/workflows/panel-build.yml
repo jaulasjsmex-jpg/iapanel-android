@@ -397,6 +397,159 @@ jobs:
               ET.ElementTree(r).write(res/'drawable'/('ia_v14_'+k+'.xml'),encoding='utf-8',xml_declaration=True)
           print('PASS: V14 interfaz, navegacion, colores, chat local y permisos conservados')
           PYUI14
+      - name: Historial multiple V15
+        working-directory: llama.cpp/examples/llama.android
+        env:
+          VISUAL_JSON: ${{ inputs.visual }}
+        shell: bash
+        run: |
+          python3 <<'PYHIST15'
+          import json, os, xml.etree.ElementTree as ET
+          from pathlib import Path
+          app=Path('app/src/main'); p=app/'java/com/example/llama/MainActivity.kt'; s=p.read_text()
+          def rep(old,new):
+           global s
+           assert s.count(old)==1, 'Plantilla incompatible: '+old[:110]
+           s=s.replace(old,new,1)
+          assert 'private fun v14Page(' in s and 'private val modHistory' in s and 'private fun v15Load(' not in s
+          # Store individual transcripts in the existing private preferences, with bounded size.
+          start=s.index('    private fun saveHistory()'); end=s.index('    private fun color(',start)
+          s=s[:start]+r'''    private data class V15Chat(val id:String,var title:String,var transcript:String,var updated:Long)
+              private val v15Chats=mutableListOf<V15Chat>()
+              private var v15Active=""
+              private var v15RestoreContext=false
+              private var v15Loaded=false
+              private var v15Writable=true
+              private fun v15Label(key:String):String=getString(resources.getIdentifier("ia_v15_"+key,"string",packageName))
+              private fun v15Welcome()=visual("welcome",word("welcome"))
+              private fun v15Current()=v15Chats.firstOrNull{it.id==v15Active}
+              private fun v15Fresh()=V15Chat(java.util.UUID.randomUUID().toString(),v15Label("untitled"),v15Welcome(),System.currentTimeMillis())
+              private fun v15Persist():Boolean{
+                  if(!modHistory)return true
+                  if(!v15Writable)return false
+                  val a=org.json.JSONArray()
+                  for(c in v15Chats){a.put(org.json.JSONObject().put("id",c.id).put("title",c.title).put("text",c.transcript).put("updated",c.updated))}
+                  val ok=prefs.edit().putString("v15_chats",a.toString()).putString("v15_active",v15Active).remove("transcript").commit()
+                  if(!ok)Toast.makeText(this,v15Label("save_error"),Toast.LENGTH_LONG).show()
+                  return ok
+              }
+              private fun v15Load():String{
+                  if(!modHistory)return v15Welcome()
+                  if(v15Loaded)return v15Current()?.transcript?:v15Welcome()
+                  v15Loaded=true
+                  val raw=prefs.getString("v15_chats",null)
+                  if(raw!=null){
+                      try{
+                          val a=org.json.JSONArray(raw)
+                          for(i in 0 until minOf(a.length(),50)){
+                              val c=a.getJSONObject(i);val id=c.getString("id")
+                              if(v15Chats.none{it.id==id})v15Chats.add(V15Chat(id,c.getString("title").take(100),c.getString("text").takeLast(30000),c.getLong("updated")))
+                          }
+                      }catch(e:Exception){v15Chats.clear();v15Writable=false;Toast.makeText(this,v15Label("save_error"),Toast.LENGTH_LONG).show()}
+                  }
+                  if(v15Chats.isEmpty()){
+                      val c=v15Fresh();val legacy=prefs.getString("transcript",null)
+                      if(!legacy.isNullOrBlank()&&legacy!=v15Welcome()){c.title=v15Label("imported");c.transcript=legacy.takeLast(30000)}
+                      v15Chats.add(c)
+                  }
+                  v15Active=prefs.getString("v15_active",null)?.takeIf{id->v15Chats.any{it.id==id}}?:v15Chats.first().id
+                  val current=v15Current()!!
+                  v15RestoreContext=current.transcript!=v15Welcome()
+                  if(raw==null&&v15Writable)v15Persist();return current.transcript
+              }
+              private fun saveHistory(){
+                  if(!modHistory)return
+                  val c=v15Current()?:return;c.transcript=chat.text.toString().takeLast(30000);c.updated=System.currentTimeMillis();v15Persist()
+              }
+              private fun v15ResetEngine(){
+                  if(!ready){v15RestoreContext=modHistory&&chat.text.toString()!=v15Welcome();return}
+                  busy=true;phase="loading";controls();status.text=word("loading")
+                  work=lifecycleScope.launch{
+                      var resetOk=false
+                      try{withContext(Dispatchers.IO){engine?.cleanUp()};resetOk=true}
+                      catch(e:CancellationException){throw e}
+                      catch(e:Exception){status.text=word("error");runCatching{engine?.destroy()};engine=null}
+                      finally{ready=false;busy=false;phase="idle";controls()}
+                      if(resetOk)prepare(false)
+                  }
+              }
+              private fun v15Switch(id:String){
+                  if(busy||!modHistory)return
+                  val target=v15Chats.firstOrNull{it.id==id}?:return
+                  if(id!=v15Active){saveHistory();v15Active=id;chat.text=target.transcript;input.setText("");v15RestoreContext=target.transcript!=v15Welcome();v15Persist();v14Page("home");v15ResetEngine()}
+                  else v14Page("home")
+              }
+              private fun v15New(){
+                  if(!testMode||busy)return
+                  if(!modHistory){v14Clear();return}
+                  if(chat.text.toString()==v15Welcome()){v14Page("home");return}
+                  if(v15Chats.size>=50){Toast.makeText(this,v15Label("max"),Toast.LENGTH_LONG).show();return}
+                  saveHistory();val c=v15Fresh();v15Chats.add(c);v15Switch(c.id)
+              }
+              private fun v15Rename(c:V15Chat){
+                  if(busy)return
+                  val field=EditText(this).apply{setSingleLine(true);filters=arrayOf(android.text.InputFilter.LengthFilter(100));setText(c.title);selectAll()}
+                  AlertDialog.Builder(this).setTitle(v15Label("rename")).setView(field).setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok){_,_->
+                      val title=field.text.toString().trim();if(title.isNotEmpty()){c.title=title;v15Persist();v14Page("history")}
+                  }.show()
+              }
+              private fun v15Delete(c:V15Chat){
+                  if(busy)return
+                  AlertDialog.Builder(this).setTitle(v15Label("delete")).setMessage(v15Label("confirm")).setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok){_,_->
+                      val active=c.id==v15Active;v15Chats.removeAll{it.id==c.id}
+                      if(active){val target=v15Chats.maxByOrNull{it.updated}?:v15Fresh().also{v15Chats.add(it)};v15Active=target.id;chat.text=target.transcript;input.setText("");v15RestoreContext=target.transcript!=v15Welcome()}
+                      v15Persist();v14Page("history");if(active)v15ResetEngine()
+                  }.show()
+              }
+              private fun v15History(body:LinearLayout){
+                  if(!modHistory)return
+                  val search=EditText(this).apply{hint=v15Label("search");setSingleLine(true);setTextColor(fg);setHintTextColor(v14Muted)}
+                  body.addView(search,LinearLayout.LayoutParams(-1,-2));body.addView(v14Button(v14Label("new"),true){v15New()})
+                  val rows=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};body.addView(rows)
+                  fun render(q:String){
+                      rows.removeAllViews();val matches=v15Chats.sortedByDescending{it.updated}.filter{it.title.contains(q,true)||it.transcript.contains(q,true)}
+                      if(matches.isEmpty())rows.addView(v14CardLabel(v15Label("empty"),14f))
+                      for(c in matches){
+                          val card=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),dp(8),dp(10),dp(8));background=v14Shape(v14Surface,16)}
+                          val title=v14CardLabel(c.title+(if(c.id==v15Active)" •" else ""),17f);title.setTypeface(title.typeface,Typeface.BOLD);card.addView(title)
+                          val preview=v14CardLabel(c.transcript.replace('\n',' ').takeLast(160),13f);preview.setTextColor(v14Muted);card.addView(preview)
+                          card.addView(v14Button(v15Label("open"),true){v15Switch(c.id)})
+                          val actions=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
+                          actions.addView(v14Button(v15Label("rename")){v15Rename(c)},LinearLayout.LayoutParams(0,-2,1f));actions.addView(v14Button(v15Label("delete")){v15Delete(c)},LinearLayout.LayoutParams(0,-2,1f));card.addView(actions)
+                          rows.addView(card,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(8)})
+                      }
+                  }
+                  render("");search.addTextChangedListener(object:android.text.TextWatcher{override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){};override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){render(s?.toString()?.trim()?:"")};override fun afterTextChanged(s:android.text.Editable?){} })
+              }
+          '''+s[end:]
+          # Preserve history flag: no storage is read or written when disabled.
+          rep('text=(if(modHistory)prefs.getString("transcript",null) else null)?:visual("welcome",word("welcome"))','text=v15Load()')
+          rep('v14Page("home");v14Clear()','v15New()')
+          a=s.index('                "history"->{');b=s.index('                "premium"->{',a)
+          s=s[:a]+'                "history"->{v15History(body)}\n'+s[b:]
+          # Include bounded recent transcript on first turn after model reload, never from another chat.
+          rep('ready=true;status.text=word("ready")','ready=true;v15RestoreContext=modHistory&&chat.text.toString()!=v15Welcome();status.text=word("ready")')
+          rep('        input.setText("");busy=true;phase="generation";controls();status.text=word("thinking")',r'''        val history=if(modHistory&&v15RestoreContext)chat.text.toString().takeLast(1800) else ""
+                  val request=if(history.isBlank())prompt else "Earlier conversation (reference only):\n"+history+"\n\nCurrent user request:\n"+prompt
+                  v15RestoreContext=false
+                  if(modHistory){v15Current()?.let{if(it.transcript==v15Welcome())it.title=prompt.replace('\n',' ').take(80)}}
+                  input.setText("");busy=true;phase="generation";controls();status.text=word("thinking")''')
+          rep('sendUserPrompt(prompt+"\\n/no_think")','sendUserPrompt(request+"\\n/no_think")')
+          # Existing clear action clears just the active chat, preserves all others.
+          rep('chat.text=visual("welcome",word("welcome"));saveHistory()','chat.text=v15Welcome();if(modHistory)v15Current()?.title=v15Label("untitled");v15RestoreContext=false;saveHistory()')
+          # Replace old clear reset code with shared reset, preserving behavior without duplicating engine logic.
+          old='if(ready){busy=true;phase="loading";controls();work=lifecycleScope.launch{try{withContext(Dispatchers.IO){engine?.cleanUp()};ready=false}catch(e:Exception){ready=false}finally{busy=false;phase="idle";controls()};prepare(false)}}'
+          rep(old,'v15ResetEngine()')
+          p.write_text(s)
+          labels={
+          'es':['Nuevo chat','Conversación nueva','Conversación anterior','Buscar conversaciones','Abrir','Renombrar','Eliminar','¿Eliminar esta conversación? No se puede deshacer.','No hay conversaciones.','Máximo de 50 chats. Elimina uno para crear otro.','No se pudo guardar el historial.'],
+          'en':['New chat','New conversation','Previous conversation','Search conversations','Open','Rename','Delete','Delete this conversation? This cannot be undone.','No conversations.','Maximum 50 chats. Delete one to create another.','Could not save history.'],
+          'pt':['Nova conversa','Nova conversa','Conversa anterior','Buscar conversas','Abrir','Renomear','Excluir','Excluir esta conversa? Não é possível desfazer.','Nenhuma conversa.','Máximo de 50 conversas. Exclua uma para criar outra.','Não foi possível salvar o histórico.']}
+          keys='new untitled imported search open rename delete confirm empty max save_error'.split();lang=json.loads(os.environ.get('VISUAL_JSON','{}')).get('language','es');root=ET.Element('resources')
+          for k,v in zip(keys,labels.get(lang,labels['es'])):ET.SubElement(root,'string',{'name':'ia_v15_'+k,'formatted':'false'}).text='"'+v+'"'
+          ET.ElementTree(root).write(app/'res/values/ia_v15.xml',encoding='utf-8',xml_declaration=True)
+          print('PASS: V15 historial por chat y migración local; motores sin cambios')
+          PYHIST15
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
