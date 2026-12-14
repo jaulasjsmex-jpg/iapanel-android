@@ -2868,6 +2868,210 @@ jobs:
           ''')
           print('PASS V27: contexto breve, motor conservado tras herramientas, rechazo de ecos, respaldo online consentido, interfaz discreta')
           IA_PERFORMANCE27
+      - name: Gestion de conversaciones V28
+        working-directory: llama.cpp/examples/llama.android
+        shell: bash
+        run: |
+          python3 <<'IA_CHATS28'
+          from pathlib import Path
+          import re, xml.etree.ElementTree as ET
+          p=Path('app/src/main/java/com/example/llama/MainActivity.kt');s=p.read_text()
+          def rep(a,b):
+           global s
+           assert s.count(a)==1,'Plantilla incompatible: '+a[:120]
+           s=s.replace(a,b,1)
+          def region(a,b,new):
+           global s
+           assert s.count(a)==1 and s.count(b)==1
+           start=s.index(a);end=s.index(b,start);s=s[:start]+new+s[end:]
+          # Existing chat IDs, transcripts, pin preferences and project tags are retained.
+          rep('private data class V15Chat(val id:String,var title:String,var transcript:String,var updated:Long)','private data class V15Chat(val id:String,var title:String,var transcript:String,var updated:Long,var archived:Boolean=false,var locked:Boolean=false)')
+          rep('.put("updated",c.updated))}', '.put("updated",c.updated).put("archived",c.archived).put("locked",c.locked))}')
+          rep('c.getLong("updated")))','c.getLong("updated"),c.optBoolean("archived",false),c.optBoolean("locked",false)))')
+          # Avoid opening a protected/archived last chat at launch if an ordinary chat exists.
+          rep('val current=v15Current()!!','''if(v15Current()?.let{it.locked||it.archived}==true){
+                      val safe=v15Chats.filter{!it.locked&&!it.archived}.maxByOrNull{it.updated}
+                      if(safe!=null)v15Active=safe.id
+                  }
+                  val current=v15Current()!!''')
+          rep('val target=v15Chats.firstOrNull{it.id==id}?:return\n        if(id!=v15Active)', '''val target=v15Chats.firstOrNull{it.id==id}?:return
+                  if(target.locked&&v28Authorized!=id){v28Auth{v28Authorized=id;v15Switch(id)};return}
+                  if(id!=v15Active)''')
+          rep('else v14Page("home")\n    }\n    private fun v15New()', '''else v14Page("home")
+                  if(!target.locked)v28Authorized=""
+                  v28Protect()
+              }
+              private fun v15New()''')
+          # Never replace a deleted active chat with a protected or archived chat.
+          rep('val target=v15Chats.maxByOrNull{it.updated}?:v15Fresh().also{v15Chats.add(it)};v15Active=target.id','val target=v15Chats.filter{!it.locked&&!it.archived}.maxByOrNull{it.updated}?:v15Fresh().also{v15Chats.add(it)};v15Active=target.id;v28Authorized=""')
+          rep('v15Persist();v14Page("history");if(active)v15ResetEngine()','v15Persist();v28Protect();v14Page("history");if(active)v15ResetEngine()')
+          # All access paths use v15Switch; list/search never display protected titles or transcripts.
+          region('    private fun v15History(body:LinearLayout){','    private var v16Raw=',r'''    private var v28ArchivedView=false
+              private var v28Authorized=""
+              private var v28Pending:(()->Unit)?=null
+              private fun v28CurrentLocked()=modHistory&&v15Current()?.locked==true
+              private fun v28Protect(){
+                  val locked=v28CurrentLocked()
+                  val mask=android.view.WindowManager.LayoutParams.FLAG_SECURE
+                  if(locked)window.addFlags(mask)else window.clearFlags(mask)
+                  findViewById<View>(android.R.id.content)?.visibility=if(locked&&v28Authorized!=v15Active)View.INVISIBLE else View.VISIBLE
+              }
+              private fun v28Auth(action:()->Unit){
+                  if(v28Pending!=null)return
+                  val km=getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+                  if(!km.isDeviceSecure){v25Toast(v178Label("Configura un PIN, patrón o contraseña en Android.","Set a device PIN, pattern or password in Android.","Configure um PIN, padrão ou senha no Android."));if(v28CurrentLocked()&&v28Authorized!=v15Active)finish();return}
+                  val intent=km.createConfirmDeviceCredentialIntent(v178Label("Verificar identidad","Verify identity","Verificar identidade"),v178Label("Confirma el bloqueo de tu dispositivo.","Confirm your device screen lock.","Confirme o bloqueio do dispositivo."))
+                  if(intent==null){if(v28CurrentLocked()&&v28Authorized!=v15Active)finish();return}
+                  v28Pending=action
+                  try{startActivityForResult(intent,2801)}catch(e:Exception){v28Pending=null;v25Toast(v178Label("No se pudo verificar la identidad.","Could not verify identity.","Não foi possível verificar a identidade."));if(v28CurrentLocked()&&v28Authorized!=v15Active)finish()}
+              }
+              override fun onPause(){
+                  super.onPause()
+                  if(v28CurrentLocked()){v28Authorized="";v28Protect()}
+              }
+              override fun onResume(){
+                  super.onResume()
+                  if(v28CurrentLocked()&&v28Authorized!=v15Active){v28Protect();if(v28Pending==null)v28Auth{v28Authorized=v15Active;v28Protect()}}
+              }
+              private fun v28Title(c:V15Chat)=if(c.locked)v178Label("Chat bloqueado","Locked chat","Conversa bloqueada")else c.title
+              private fun v28Allowed(c:V15Chat,action:()->Unit){
+                  if(busy||v18DocBusy||v15Chats.none{it.id==c.id})return
+                  if(c.locked&&v28Authorized!=c.id)v28Auth{if(!busy&&v15Chats.any{it.id==c.id})action()}else action()
+              }
+              private fun v28Pin(c:V15Chat){
+                  val pins=v19Pins().toMutableSet();if(!pins.add(c.id))pins.remove(c.id)
+                  if(!prefs.edit().putStringSet("v19_pins",pins).commit())v25Toast(v15Label("save_error"))
+              }
+              private fun v28Archive(c:V15Chat){
+                  val old=c.archived
+                  if(!old&&c.id==v15Active&&v15Chats.none{it.id!=c.id&&!it.archived&&!it.locked}&&v15Chats.size>=50){v25Toast(v178Label("Abre otro chat antes de archivar este.","Open another chat before archiving this one.","Abra outra conversa antes de arquivar esta."));return}
+                  c.archived=!old
+                  if(!v15Persist()){c.archived=old;return}
+                  if(c.archived&&c.id==v15Active){
+                      val target=v15Chats.filter{it.id!=c.id&&!it.archived&&!it.locked}.maxByOrNull{it.updated}?:v15Fresh().also{v15Chats.add(it)}
+                      v15Switch(target.id)
+                  }
+                  v25Toast(if(c.archived)v178Label("Chat archivado","Chat archived","Conversa arquivada")else v178Label("Chat restaurado","Chat restored","Conversa restaurada"))
+              }
+              private fun v28Lock(c:V15Chat){
+                  v28Auth{
+                      if(!busy&&v15Chats.any{it.id==c.id}){
+                          val old=c.locked;c.locked=!old
+                          if(!v15Persist()){c.locked=old;return@v28Auth}
+                          if(c.id==v15Active){v28Authorized=if(c.locked)c.id else "";v28Protect()}
+                          v25Toast(if(c.locked)v178Label("Chat protegido. Se verificará tu identidad al volver a abrirlo.","Chat protected. Identity will be verified when reopened.","Conversa protegida. A identidade será verificada ao reabrir.")else v178Label("Bloqueo eliminado","Chat unlocked","Bloqueio removido"))
+                          if(v14Selected=="history")v14Page("history")
+                      }
+                  }
+              }
+              private fun v28Tags()=runCatching{org.json.JSONObject(prefs.getString("v18_project_tags","{}")?:"{}")}.getOrElse{org.json.JSONObject()}
+              private fun v28Project(c:V15Chat){
+                  if(!v18Projects||!modHistory)return
+                  val map=v28Tags();val names=mutableListOf<String>();val keys=map.keys()
+                  while(keys.hasNext()){val name=map.optString(keys.next());if(name.isNotBlank()&&name !in names)names.add(name)}
+                  names.sortWith(String.CASE_INSENSITIVE_ORDER)
+                  val create=v178Label("Nuevo proyecto","New project","Novo projeto");val remove=v178Label("Quitar del proyecto","Remove from project","Remover do projeto")
+                  fun save(name:String){val tags=v28Tags();if(name.isBlank())tags.remove(c.id)else tags.put(c.id,name.take(100));if(prefs.edit().putString("v18_project_tags",tags.toString()).commit())v25Toast(v178Label("Proyecto actualizado","Project updated","Projeto atualizado"))else v25Toast(v15Label("save_error"))}
+                  val options=listOf(create)+names+listOf(remove)
+                  AlertDialog.Builder(this).setTitle(v178Label("Agregar al proyecto","Add to project","Adicionar ao projeto")).setItems(options.toTypedArray()){_,which->
+                      when(which){
+                          0->{val field=EditText(this).apply{setSingleLine(true);hint=v18Label("project_name");filters=arrayOf(android.text.InputFilter.LengthFilter(100))}
+                              AlertDialog.Builder(this).setTitle(create).setView(field).setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok){_,_->val name=field.text.toString().trim();if(name.isNotBlank())save(name)}.show()}
+                          options.lastIndex->save("")
+                          else->save(names[which-1])
+                      }
+                  }.setNegativeButton(android.R.string.cancel,null).show()
+              }
+              private fun v28Menu(anchor:View,c:V15Chat,close:()->Unit,refresh:()->Unit){
+                  if(busy||v18DocBusy||!modHistory)return
+                  val panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(9),dp(8),dp(9));background=v14Shape(bg,24,v14Mix(bg,fg,0.12f))}
+                  val popup=android.widget.PopupWindow(panel,minOf(dp(305),resources.displayMetrics.widthPixels-dp(24)),-2,true).apply{setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));isOutsideTouchable=true;elevation=dp(12).toFloat();isClippingEnabled=true;inputMethodMode=android.widget.PopupWindow.INPUT_METHOD_NOT_NEEDED}
+                  if(!c.locked)panel.addView(v14CardLabel(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(java.util.Date(c.updated)),12f).apply{setTextColor(v14Muted);setPadding(dp(12),dp(4),dp(12),dp(4))})
+                  fun item(icon:String,label:String,destructive:Boolean=false,action:()->Unit){
+                      val row=v19Row(label,icon){popup.dismiss();action()}
+                      if(destructive){val red=if(fg==Color.WHITE)Color.rgb(255,140,140)else Color.rgb(177,34,34);(row.getChildAt(0) as? ImageView)?.setColorFilter(red);(row.getChildAt(1) as? TextView)?.setTextColor(red)}
+                      panel.addView(row)
+                  }
+                  val pinned=c.id in v19Pins()
+                  item(if(pinned)"pin_on" else "pin",if(pinned)v178Label("Desfijar","Unpin","Desafixar")else v178Label("Fijar","Pin","Fixar")){v28Pin(c);refresh()}
+                  item("rename",v15Label("rename")){close();v28Allowed(c){v15Rename(c)}}
+                  if(v18Projects)item("folder_add",v178Label("Agregar al proyecto","Add to project","Adicionar ao projeto")){close();v28Allowed(c){v28Project(c)}}
+                  item("archive",if(c.archived)v178Label("Desarchivar","Unarchive","Desarquivar")else v178Label("Archivar","Archive","Arquivar")){if(c.id==v15Active)close();v28Archive(c);if(c.id!=v15Active&&!busy)refresh()}
+                  item(if(c.locked)"unlock" else "lock",if(c.locked)v178Label("Desbloquear chat","Unlock chat","Desbloquear conversa")else v178Label("Bloquear chat","Lock chat","Bloquear conversa")){close();v28Lock(c)}
+                  item("delete",v15Label("delete"),true){close();v28Allowed(c){v15Delete(c)}}
+                  popup.showAsDropDown(anchor,0,dp(3),android.view.Gravity.START)
+              }
+              private fun v28Row(c:V15Chat,close:()->Unit,refresh:()->Unit):LinearLayout{
+                  val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL;background=v14Shape(if(c.id==v15Active)v14Mix(bg,fg,0.07f)else bg,12)}
+                  val title=text(15f).apply{text=v28Title(c);gravity=android.view.Gravity.CENTER_VERTICAL;setPadding(dp(12),0,dp(4),0);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;setTextIsSelectable(false);setOnClickListener{close();v15Switch(c.id)}}
+                  row.addView(title,LinearLayout.LayoutParams(0,dp(48),1f))
+                  if(c.locked)row.addView(v19Icon("lock",v14Muted),LinearLayout.LayoutParams(dp(18),dp(18)))
+                  val more=v171IconButton("dots",v178Label("Opciones del chat","Chat options","Opções da conversa")){v28Menu(row,c,close,refresh)}
+                  row.addView(more,LinearLayout.LayoutParams(dp(44),dp(44)))
+                  title.setOnLongClickListener{v28Menu(row,c,close,refresh);true};row.setOnLongClickListener{v28Menu(row,c,close,refresh);true}
+                  return row
+              }
+              private fun v15History(body:LinearLayout){
+                  if(!modHistory)return
+                  val search=v19Search(v15Label("search"));body.addView(search,LinearLayout.LayoutParams(-1,dp(48)))
+                  val tabs=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;setPadding(0,dp(8),0,dp(8))}
+                  val rows=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
+                  fun render(q:String){
+                      rows.removeAllViews();val pins=v19Pins()
+                      val matches=v15Chats.filter{it.archived==v28ArchivedView&&(v28Title(it).contains(q,true)||(!it.locked&&it.transcript.contains(q,true)))}.sortedWith(compareByDescending<V15Chat>{it.id in pins}.thenByDescending{it.updated})
+                      if(matches.isEmpty())rows.addView(v14CardLabel(v15Label("empty"),14f))
+                      for(c in matches)rows.addView(v28Row(c,{}, {render(search.text.toString())}))
+                  }
+                  val regular=v14Button(v178Label("Chats","Chats","Conversas"),!v28ArchivedView){v28ArchivedView=false;v14Page("history")}
+                  val archive=v14Button(v178Label("Archivados","Archived","Arquivadas"),v28ArchivedView){v28ArchivedView=true;v14Page("history")}
+                  tabs.addView(regular,LinearLayout.LayoutParams(0,-2,1f));tabs.addView(archive,LinearLayout.LayoutParams(0,-2,1f));body.addView(tabs);body.addView(rows)
+                  render("");v19Watch(search){render(it)}
+              }
+          ''')
+          # Replace sidebar row pin control with the common long press/options menu and hide archived entries.
+          rep('val chats=v15Chats.sortedByDescending{it.updated}.filter{it.title.contains(q,true)}','val chats=v15Chats.sortedByDescending{it.updated}.filter{!it.archived&&v28Title(it).contains(q,true)}')
+          start='                        val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL;background=v14Shape(if(c.id==v15Active)v14Mix(bg,fg,0.07f) else bg,12)}'
+          end='                    }\n                }\n            }\n            render("");v19Watch(search){render(it)}'
+          region(start,end,'                        list.addView(v28Row(c,{dialog.dismiss()},{render(search.text.toString())}))\n')
+          rep('nav("history",v171Label("all_chats")){v14Page("history")}','''nav("history",v171Label("all_chats")){v28ArchivedView=false;v14Page("history")}
+                      nav("archive",v178Label("Chats archivados","Archived chats","Conversas arquivadas")){v28ArchivedView=true;v14Page("history")}''')
+          # Archived chats are accessible from the archive list, not regular project results.
+          rep('val map=tags();for((tag,chats) in v15Chats.sortedByDescending{it.updated}.groupBy{map.optString(it.id,"")}','val map=tags();for((tag,chats) in v15Chats.filter{!it.archived&&!it.locked}.sortedByDescending{it.updated}.groupBy{map.optString(it.id,"")}')
+          # Credential result does not persist an unlocked state across process death or backgrounding.
+          rep('super.onActivityResult(requestCode,resultCode,data)\n','''super.onActivityResult(requestCode,resultCode,data)
+                  if(requestCode==2801){
+                      val action=v28Pending;v28Pending=null
+                      if(resultCode==android.app.Activity.RESULT_OK&&action!=null){if(v28CurrentLocked())v28Authorized=v15Active;action();v28Protect()}
+                      else if(v28CurrentLocked()&&v28Authorized!=v15Active)finish()
+                      return
+                  }
+          ''')
+          rep('setContentView(root);v14Page("home")','setContentView(root);v14Page("home");v28Protect()')
+          # Protect bulk delete when protected chats exist, without changing existing confirmation.
+          rep('private fun v16DeleteAll(){\n        if(busy)return','''private fun v16DeleteAll(){
+                  if(busy)return
+                  if(v15Chats.any{it.locked})v28Auth{v28DeleteAllConfirmed()}else v28DeleteAllConfirmed()
+              }
+              private fun v28DeleteAllConfirmed(){
+                  if(busy)return''')
+          rep('v15Chats.clear();v15Active="";v15Loaded=false;v15Writable=true;v15RestoreContext=false;v16SetRaw(v15Load());input.setText("");v14Page("home");v15ResetEngine()','v15Chats.clear();v15Active="";v28Authorized="";v28ArchivedView=false;v15Loaded=false;v15Writable=true;v15RestoreContext=false;v16SetRaw(v15Load());input.setText("");v28Protect();v14Page("home");v15ResetEngine()')
+          p.write_text(s)
+          # Monoline Android vector icons matching existing controls.
+          icons={
+          'dots':'M5,12a1.5,1.5 0,1 0,0.01,0 M12,12a1.5,1.5 0,1 0,0.01,0 M19,12a1.5,1.5 0,1 0,0.01,0',
+          'rename':'M3,21 L7,20 L20,7 Q21,6 20,5 L19,4 Q18,3 17,4 L4,17 Z M14,7 L17,10',
+          'folder_add':'M3,7 Q3,5 5,5 L9,5 L11,7 L20,7 Q21,7 21,9 L21,19 Q21,20 19,20 L5,20 Q3,20 3,18 Z M12,10 L12,16 M9,13 L15,13',
+          'archive':'M3,4 L21,4 L21,8 L3,8 Z M5,8 L5,20 L19,20 L19,8 M9,12 L15,12',
+          'lock':'M5,10 L19,10 L19,21 L5,21 Z M8,10 L8,6 A4,4 0,0 1,16,6 L16,10 M12,14 L12,17',
+          'unlock':'M5,10 L19,10 L19,21 L5,21 Z M8,10 L8,6 A4,4 0,0 1,16,6 M12,14 L12,17',
+          'delete':'M3,6 L21,6 M9,6 L9,3 L15,3 L15,6 M5,6 L6,21 L18,21 L19,6 M10,10 L10,17 M14,10 L14,17'}
+          res=p.parents[4]/'res/drawable'
+          # MainActivity path app/src/main/java/com/example/llama: parent 4 == app/src/main
+          assert res.is_dir(),res
+          for name,path in icons.items():
+           (res/f'ia_v171_{name}.xml').write_text(f'<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:pathData="{path}" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/></vector>')
+          print('PASS V28: metadatos, menu contextual, proyectos, archivo y bloqueo de interfaz con credencial Android')
+          IA_CHATS28
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
