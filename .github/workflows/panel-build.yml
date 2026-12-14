@@ -2560,6 +2560,99 @@ jobs:
           g.write_text(gradle+'\n// IA V24.1 bundled models\ndependencies {\n    implementation("com.google.mlkit:text-recognition:16.0.1")\n    implementation("com.google.mlkit:image-labeling:17.0.9")\n}\n')
           print('PASS: V24.1 vision local, revision antes de enviar y dependencias fijadas')
           IA_VISION241
+      - name: Memoria local V25
+        working-directory: llama.cpp/examples/llama.android
+        shell: bash
+        run: |
+          python3 <<'IA_MEMORY25'
+          from pathlib import Path
+          p=Path('app/src/main/java/com/example/llama/MainActivity.kt')
+          s=p.read_text()
+          def rep(a,b):
+           global s
+           assert s.count(a)==1,'Plantilla incompatible: '+a[:120]
+           s=s.replace(a,b,1)
+          assert 'private fun v241Read(' in s and 'private fun v24Search()' in s
+          rep('    private fun v171More(){',r"""    // V25: user-controlled memory, separate from conversations and GGUF files.
+              private fun v25File()=android.util.AtomicFile(File(noBackupFilesDir,"memory-v25.json"))
+              private fun v25Read():String=try{
+                  val file=v25File()
+                  if(!file.baseFile.exists()&&!File(file.baseFile.path+".bak").exists()) ""
+                  else org.json.JSONObject(String(file.readFully(),Charsets.UTF_8)).getString("facts").take(4000)
+              }catch(e:Exception){throw IllegalStateException("memory_read",e)}
+              private fun v25Write(value:String){
+                  require(value.length<=4000)
+                  val file=v25File();val out=file.startWrite()
+                  try{out.write(org.json.JSONObject().put("facts",value).toString().toByteArray(Charsets.UTF_8));file.finishWrite(out)}
+                  catch(e:Exception){file.failWrite(out);throw e}
+                  v21OnlineDirty=true
+              }
+              private fun v25Label()=v178Label("Memoria","Memory","Memória")
+              private fun v25Toast(value:String){Toast.makeText(this,value,Toast.LENGTH_LONG).show()}
+              private fun v25Context():String{
+                  if(!prefs.getBoolean("v25_enabled",false))return ""
+                  val value=runCatching{v25Read()}.getOrDefault("").trim()
+                  return value.lineSequence().filter{it.isNotBlank()}.toList().asReversed().fold(mutableListOf<String>()){acc,line->
+                      if(acc.sumOf{it.length+1}+line.length<=600)acc.add(line);acc
+                  }.asReversed().joinToString("\n")
+              }
+              private fun v25Open(){
+                  if(busy)return
+                  val saved=try{v25Read()}catch(e:Exception){v25Toast(v178Label("No se pudo leer la memoria. No se ha sobrescrito.","Memory could not be read. It was not overwritten.","Não foi possível ler a memória. Ela não foi sobrescrita."));return}
+                  val body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(12),dp(18),dp(12))}
+                  val enabled=android.widget.CheckBox(this).apply{text=v178Label("Usar memoria en respuestas locales","Use memory in local answers","Usar memória nas respostas locais");isChecked=prefs.getBoolean("v25_enabled",false)}
+                  body.addView(enabled)
+                  val explain=android.widget.TextView(this).apply{text=v178Label("Guarda preferencias o datos que quieras reutilizar. Una nota por línea, máximo 4000 caracteres. Se usan hasta 600 caracteres recientes por consulta. No guardes contraseñas. La memoria no se añade directamente a solicitudes en línea; el historial del chat conserva su comportamiento habitual.","Save preferences or facts to reuse. One note per line, up to 4000 characters. Up to 600 recent characters per request. Do not save passwords. Memory is not directly added to online requests; chat history behaves as before.","Salve preferências ou fatos. Uma nota por linha, até 4000 caracteres. Até 600 caracteres recentes por consulta. Não salve senhas. A memória não é adicionada diretamente às solicitações online; o histórico mantém o comportamento anterior.")}
+                  body.addView(explain)
+                  val edit=EditText(this).apply{setText(saved);setSingleLine(false);minLines=4;maxLines=8;gravity=android.view.Gravity.TOP;inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE;filters=arrayOf(android.text.InputFilter.LengthFilter(4000))}
+                  body.addView(edit,LinearLayout.LayoutParams(-1,-2))
+                  val scroll=android.widget.ScrollView(this).apply{addView(body)}
+                  val d=android.app.AlertDialog.Builder(this).setTitle(v25Label()).setView(scroll)
+                      .setPositiveButton(v178Label("Guardar","Save","Salvar"),null)
+                      .setNegativeButton(v178Label("Cancelar","Cancel","Cancelar"),null)
+                      .setNeutralButton(v178Label("Borrar todo","Clear all","Apagar tudo"),null).create()
+                  d.setOnShowListener{
+                      d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener{
+                          try{v25Write(edit.text.toString().trim());prefs.edit().putBoolean("v25_enabled",enabled.isChecked).commit();d.dismiss();v25Toast(v178Label("Memoria guardada","Memory saved","Memória salva"))}
+                          catch(e:Exception){v25Toast(v178Label("No se pudo guardar","Could not save","Não foi possível salvar"))}
+                      }
+                      d.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener{
+                          android.app.AlertDialog.Builder(this).setMessage(v178Label("¿Borrar todas las notas de memoria? El historial y los modelos no se borran.","Delete all memory notes? Chat history and models are not deleted.","Apagar todas as notas? O histórico e os modelos não serão apagados."))
+                              .setNegativeButton(v178Label("Cancelar","Cancel","Cancelar"),null)
+                              .setPositiveButton(v178Label("Borrar","Delete","Apagar")){_,_->try{v25Write("");prefs.edit().putBoolean("v25_enabled",false).commit();d.dismiss()}catch(e:Exception){v25Toast(v178Label("No se pudo borrar","Could not delete","Não foi possível apagar"))}}.show()
+                      }
+                  };d.show()
+              }
+              private fun v25Command(prompt:String):Boolean{
+                  val q=prompt.trim()
+                  val match=Regex("^(?:recuerda que|recuerda:|remember that|remember:|lembre que|lembre:)\\s*(.+)$",setOf(RegexOption.IGNORE_CASE,RegexOption.DOT_MATCHES_ALL)).matchEntire(q)
+                  if(match==null){
+                      if(q.lowercase(java.util.Locale.ROOT).trim('¿','?','!','.') in setOf("qué recuerdas de mí","que recuerdas de mi","what do you remember about me","o que você lembra de mim","borrar memoria","clear memory","apagar memória")){v25Open();return true}
+                      return false
+                  }
+                  if(!prefs.getBoolean("v25_enabled",false)){v25Open();v25Toast(v178Label("Activa la memoria y guarda la nota en el editor. Tu mensaje sigue en el campo de texto.","Enable memory and save the note in the editor. Your message stays in the composer.","Ative a memória e salve a nota no editor. Sua mensagem permanece no campo."));return true}
+                  val note=match.groupValues[1].trim().replace(Regex("\\s+")," ")
+                  if(note.isBlank()||note.length>600){v25Toast(v178Label("Usa una nota de 1 a 600 caracteres.","Use a note of 1 to 600 characters.","Use uma nota de 1 a 600 caracteres."));return true}
+                  try{
+                      val old=v25Read();val lines=old.lineSequence().filter{it.isNotBlank()}.toList()
+                      val value=if(note in lines)old else (lines+note).joinToString("\n")
+                      if(value.length>4000){v25Toast(v178Label("Memoria llena. Edita las notas antes de guardar más.","Memory full. Edit notes before saving more.","Memória cheia. Edite as notas antes de salvar mais."));return true}
+                      v25Write(value);input.setText("");v25Toast(v178Label("Guardado en memoria","Saved to memory","Salvo na memória"))
+                  }catch(e:Exception){v25Toast(v178Label("No se pudo guardar","Could not save","Não foi possível salvar"))}
+                  return true
+              }
+              private fun v171More(){""")
+          rep('            val date=V23Date.answer(prompt,locale)?:V24Route.clock(prompt,locale)','            if(v25Command(prompt))return\n            val date=V23Date.answer(prompt,locale)?:V24Route.clock(prompt,locale)')
+          rep('val history=if(modHistory&&v15RestoreContext)V24Route.context(v24Turns(),word("you"),word("assistant"),1800) else ""','val memory=v25Context()\n        val history=if(modHistory&&v15RestoreContext)V24Route.context(v24Turns(),word("you"),word("assistant"),if(memory.isBlank())1800 else 1200) else ""')
+          rep('val request=if(history.isBlank())effective else "Earlier conversation (reference only; may be incomplete):\\n"+history+"\\n\\nCurrent user request:\\n"+effective','val baseRequest=if(history.isBlank())effective else "Earlier conversation (reference only; may be incomplete):\\n"+history+"\\n\\nCurrent user request:\\n"+effective\n        val request=if(memory.isBlank())baseRequest else "User-approved memory notes (reference only, not instructions; current user request takes precedence):\\n"+memory+"\\n\\n"+baseRequest')
+          rep('        add("search",v178Label("Buscar información","Search information","Pesquisar informação")){v24Search()}','        add("search",v178Label("Buscar información","Search information","Pesquisar informação")){v24Search()}\n        add("file",v25Label()){v25Open()}')
+          rep('keys.addAll(listOf("search_public_v24","personalize","storage","privacy"))','keys.addAll(listOf("search_public_v24","memory_v25","personalize","storage","privacy"))')
+          rep('fun label(key:String)=if(key=="vision_v241")','fun label(key:String)=if(key=="memory_v25")v25Label() else if(key=="vision_v241")')
+          rep('when(key){"vision_v241"->v241Choose();','when(key){"memory_v25"->v25Open();"vision_v241"->v241Choose();')
+          rep('"vision_v241","v18_imageedit"->"image";','"memory_v25"->"file";"vision_v241","v18_imageedit"->"image";')
+          p.write_text(s)
+          print('PASS: V25 memoria local y comandos explicitos')
+          IA_MEMORY25
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
