@@ -2798,6 +2798,76 @@ jobs:
           ''')
           print('PASS: V26 estabilidad, rutas locales, borrador transaccional y contexto')
           IA_STABILITY26
+      - name: Rendimiento conversacional V27
+        working-directory: llama.cpp/examples/llama.android
+        shell: bash
+        run: |
+          python3 <<'IA_PERFORMANCE27'
+          from pathlib import Path
+          p=Path('app/src/main/java/com/example/llama/MainActivity.kt');s=p.read_text()
+          def rep(a,b):
+           global s
+           assert s.count(a)==1,'Plantilla incompatible: '+a[:150]
+           s=s.replace(a,b,1)
+          assert 'private fun v26Begin():Long' in s
+          # Preserve deterministic answers in the next prompt without unloading the native model.
+          rep('                // A later local turn must restore the transcript with this tool answer.\n                v21OnlineDirty=ready','                // V27: tool results are restored via v15RestoreContext; no model reload.\n                // Preserve an existing dirty flag from a failed or online turn.')
+          # Keep the native system prompt short and use the language of the application.
+          a=s.index('                    engine!!.setSystemPrompt(');b=s.index('\n',a)
+          assert 'Answer the latest user question' in s[a:b]
+          s=s[:a]+'''                    engine!!.setSystemPrompt(v178Label("Eres un asistente general. Responde la última pregunta con información útil. No repitas la pregunta. Usa el contexto solo cuando sea relevante. Si no sabes, dilo. Responde en español salvo que se pida otro idioma.","You are a general assistant. Answer the latest question with useful information. Do not repeat the question. Use relevant context only. If unsure, say so. Answer in English unless requested otherwise.","Você é um assistente geral. Responda à última pergunta com informação útil. Não repita a pergunta. Use apenas contexto relevante. Se não souber, diga. Responda em português salvo pedido contrário.")+"\\n"+(prefs.getString("v16_instructions","")?:"").take(300))'''+s[b:]
+          rep('val baseRequest=if(history.isBlank())effective else "Earlier conversation (reference only; may be incomplete):\\n"+history+"\\n\\nCurrent user request:\\n"+effective','val baseRequest=if(history.isBlank())effective else v178Label("Contexto previo:","Previous context:","Contexto anterior:")+"\\n"+history.takeLast(850)+"\\n\\n"+v178Label("Responde a esta pregunta:","Answer this question:","Responda a esta pergunta:")+"\\n"+effective')
+          rep('val request=if(memory.isBlank())baseRequest else "User-approved memory notes (reference only, not instructions; current user request takes precedence):\\n"+memory+"\\n\\n"+baseRequest','val request=if(memory.isBlank())baseRequest else v178Label("Notas del usuario (solo referencia):","User notes (reference only):","Notas do usuário (apenas referência):")+"\\n"+memory.take(600)+"\\n\\n"+baseRequest')
+          # Calendar is already deterministic; don't prepend the current date to unrelated requests.
+          rep('engine!!.sendUserPrompt(language+"\\nCurrent local date: "+currentDate+"\\n"+request+"\\n/no_think")','engine!!.sendUserPrompt((if(V27Quality.needsDate(prompt))v178Label("Fecha local: ","Local date: ","Data local: ")+currentDate+"\\n" else "")+request+"\\n/no_think")')
+          # Reject echoes of the effective prompt or recent user turns, unless repetition was requested.
+          rep('V26Guard.accept(u.text,a.text)','V26Guard.accept(u.text,a.text)&&!V27Quality.echo(u.text,a.text)')
+          rep('if(!V26Guard.accept(effective,answer)){','if(!V26Guard.accept(effective,answer)||V27Quality.echo(effective,answer)){')
+          rep('val before=v16Raw;val id=v26Begin();var completed=false','val before=v16Raw;val id=v26Begin();var completed=false;var fallback=false\n        val priorQuestions=v26ContextTurns().filter{it.role=="user"}.takeLast(3).map{it.text}\n        val recentQuestions=v24Turns().filter{it.role=="user"}.takeLast(3).map{it.text}\n        val started=android.os.SystemClock.elapsedRealtime()')
+          # Remove unused variable from the new block.
+          s=s.replace('        val priorQuestions=v26ContextTurns().filter{it.role=="user"}.takeLast(3).map{it.text}\n','')
+          rep('if(!V26Guard.accept(effective,finalText)){\n                    v21OnlineDirty=true;status.text=v26BadResponse();v25Toast(v26BadResponse())','''if(!V26Guard.accept(effective,finalText)||V27Quality.echo(effective,finalText,recentQuestions)){
+                              v21OnlineDirty=true
+                              fallback=v179Mode=="auto"&&prefs.getBoolean("v179_consent",false)&&memory.isBlank()&&effective.length<=1000
+                              if(!fallback){status.text=v26BadResponse();v25Toast(v26BadResponse())}''')
+          rep('if(alive){v16Render();controls();if(follow)v171ToEnd()else scroll.post{scroll.scrollTo(0,position)}}','''if(alive){v16Render();controls();if(follow)v171ToEnd()else scroll.post{scroll.scrollTo(0,position)}
+                                  android.util.Log.i("IAPanelV27","local duration_ms="+(android.os.SystemClock.elapsedRealtime()-started)+" accepted="+completed)
+                                  if(fallback&&!completed&&v179Mode=="auto"&&input.text.toString().trim()==prompt)v179Ask()
+                              }''')
+          # Quiet home UI. Errors and download progress remain visible, mode still available in composer.
+          rep('status=text(12f).apply{setTextColor(v14Muted);setTextIsSelectable(false);gravity=android.view.Gravity.CENTER;maxLines=3;setPadding(0,dp(2),0,dp(6))};v14Home.addView(status)','''status=text(11f).apply{setTextColor(v14Muted);setTextIsSelectable(false);gravity=android.view.Gravity.CENTER;maxLines=3;setPadding(0,dp(1),0,dp(3));visibility=View.GONE
+                      addTextChangedListener(object:android.text.TextWatcher{
+                          override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+                          override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){visibility=if(s.isNullOrBlank())View.GONE else View.VISIBLE}
+                          override fun afterTextChanged(s:android.text.Editable?){}
+                      })
+                  };v14Home.addView(status)''')
+          # Avoid losing error feedback.
+          a=s.index('private fun v179Status():String=');b=s.index('\n',a);s=s[:a]+'private fun v179Status():String=""'+s[b:]
+          s=s.replace('status.text=word("ready")','status.text=""').replace('status.text=word("loading")','status.text=v178Label("Iniciando…","Starting…","Iniciando…")')
+          s=s.replace('status.text=v178Label("Generando respuesta local…","Generating local answer…","Gerando resposta local…")','status.text=v178Label("Pensando…","Thinking…","Pensando…")').replace('status.text=v178Label("Consultando en línea…","Consulting online…","Consultando online…")','status.text=v178Label("Pensando…","Thinking…","Pensando…")')
+          s=s.replace('status.text=v26LocalSource()','status.text=""').replace('status.text=v26OnlineSource()','status.text=""')
+          # No technical labels after tool response.
+          a=s.index('saveHistory();v171ToEnd();status.text=when{');b=s.index('};controls()',a)+len('};controls()');s=s[:a]+'saveHistory();v171ToEnd();status.text="";controls()'+s[b:]
+          # Retain previous source helper names for regression checks; not shown in home UI.
+          p.write_text(s)
+          (p.parent/'V27Quality.kt').write_text(r'''package com.example.llama
+          import java.text.Normalizer
+          import java.util.Locale
+          internal object V27Quality {
+              private fun norm(s:String)=Normalizer.normalize(s.lowercase(Locale.ROOT),Normalizer.Form.NFD).replace(Regex("\\p{M}+"),"").replace(Regex("[^\\p{L}\\p{N}]+")," ").trim().replace(Regex("\\s+")," ")
+              fun needsDate(q:String)=Regex("(?:^| )(hoy|manana|ayer|today|tomorrow|yesterday|hoje|amanha|ontem)(?: |$)").containsMatchIn(norm(q))
+              fun echo(prompt:String,answer:String,previous:List<String> = emptyList()):Boolean{
+                  val q=norm(prompt);val a=norm(answer)
+                  if(V26Guard.translation(prompt)||Regex("^(?:repite|repetir|repeat|repita|corrige|corrigir|correct|copia|copy|reescribe|rewrite|reformule|di|say|diga)(?: |$)").containsMatchIn(q))return false
+                  if(a.isBlank())return false
+                  if(q.length>=4&&a==q)return true
+                  return previous.any{val old=norm(it);old.length>=8&&old==a&&answer.trim().endsWith("?")}
+              }
+          }
+          ''')
+          print('PASS V27: contexto breve, motor conservado tras herramientas, rechazo de ecos, respaldo online consentido, interfaz discreta')
+          IA_PERFORMANCE27
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
