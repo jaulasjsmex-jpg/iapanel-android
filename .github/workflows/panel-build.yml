@@ -2234,6 +2234,42 @@ jobs:
           p.write_text(s)
           print('PASS: chat compacto, sin barra de copiar, seleccion nativa y streaming conservados')
           IA_CHAT_STEP211
+      - name: Estudio visual V22
+        working-directory: llama.cpp/examples/llama.android
+        env:
+          VISUAL_JSON: ${{ inputs.visual }}
+        shell: bash
+        run: |
+          python3 <<'IA_STYLE22'
+          from pathlib import Path
+          import os,json
+          p=Path('app/src/main/java/com/example/llama/MainActivity.kt');s=p.read_text()
+          style=json.loads(os.environ.get('VISUAL_JSON','{}')).get('template','')
+          profiles={'studio22_clean':(16,12,5,3,9,20,0.095,28,24,116),'studio22_compact':(15,7,3,2,6,16,0.08,22,16,94),'studio22_cards':(16,10,6,4,9,24,0.13,30,28,126)}
+          if style not in profiles: print('PASS: plantilla anterior conservada');exit_code=0
+          else:
+              fs,ut,at,ub,ab,radius,blend,composer,tile,height=profiles[style]
+              def rep(a,b):
+                  global s
+                  assert s.count(a)==1,'Plantilla incompatible: '+a[:110]
+                  s=s.replace(a,b,1)
+              a=s.index('        // V21.1: compact conversation rows');b=s.index('    private fun v171Formatted(',a)
+              part=s[a:b];assert part.count('val msg=text(16f)')==1
+              part=part.replace('val msg=text(16f)',f'val msg=text({fs}f)').replace('dp(if(user)12 else 5)',f'dp(if(user){ut} else {at})').replace('dp(if(user)3 else 9)',f'dp(if(user){ub} else {ab})').replace('v14Shape(v14Mix(bg,fg,0.095f),20)',f'v14Shape(v14Mix(bg,fg,{blend}f),{radius})')
+              if style=='studio22_cards':
+                  needle='maxWidth=minOf(dp(560),(resources.displayMetrics.widthPixels*0.80f).toInt())\n                }'
+                  assert part.count(needle)==1
+                  part=part.replace(needle,needle+' else {\n                    background=v14Shape(v14Mix(bg,fg,0.055f),20)\n                    setPadding(dp(12),dp(12),dp(12),dp(12))\n                }',1)
+              s=s[:a]+part+s[b:]
+              rep('background=v14Shape(v14Mix(bg,fg,0.065f),28,v14Mix(bg,fg,0.085f))}',f'background=v14Shape(v14Mix(bg,fg,0.065f),{composer},v14Mix(bg,fg,0.085f))}}')
+              a=s.index('    private fun v16Tools(body:LinearLayout){');b=s.index('    private var v17Export=',a);part=s[a:b]
+              assert part.count('v14Mix(bg,fg,0.10f),24,')==1 and part.count('dp(116)')==2
+              part=part.replace('v14Mix(bg,fg,0.10f),24,',f'v14Mix(bg,fg,0.10f),{tile},').replace('dp(116)',f'dp({height})')
+              s=s[:a]+part+s[b:]
+              assert 'actions.addView(v171IconButton("copy",word("copy"))' not in s
+              s=s.replace('        // V21.1: compact conversation rows',f'        // V22 profile: {style}\n        // V21.1: compact conversation rows',1)
+              p.write_text(s);print('PASS: perfil Android '+style)
+          IA_STYLE22
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
