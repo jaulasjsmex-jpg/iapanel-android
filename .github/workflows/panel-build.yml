@@ -2054,6 +2054,128 @@ jobs:
           p.write_text(s)
           print('PASS: interfaz V19, editor a pantalla completa, menu compacto, traduccion con destino y tarjetas funcionales')
           IA_UI19
+      - name: IA local escalable V21
+        working-directory: llama.cpp/examples/llama.android
+        shell: bash
+        run: |
+          python3 <<'IA_LOCAL21'
+          from pathlib import Path
+          p=Path('app/src/main/java/com/example/llama/MainActivity.kt');s=p.read_text()
+          def rep(a,b):
+           global s
+           assert s.count(a)==1,'Plantilla incompatible: '+a[:100]
+           s=s.replace(a,b,1)
+          def region(a,b,new):
+           global s
+           i=s.index(a);j=s.index(b,i+len(a));s=s[:i]+new+s[j:]
+          # Offline inference is a free feature for this app, not a simulation of Premium.
+          rep('if(!testMode||busy||ready)return','if(busy||ready)return')
+          rep('if(!testMode||!ready||busy||prompt.isEmpty())return','if(!ready||busy||prompt.isEmpty())return')
+          rep('manage.isEnabled=testMode&&!busy;body.addView(manage)','manage.isEnabled=!busy;body.addView(manage)')
+          rep('if(!testMode)body.addView(v14CardLabel(word("release"),14f))','body.addView(v14CardLabel(v178Label("IA local gratuita. No usa el cupo del servidor.","Free local AI. Does not use the server quota.","IA local gratuita. Não usa a cota do servidor."),14f))')
+          # Recommend an existing compatible model before considering a new download. Explicit choice is remembered.
+          region('    private fun chooseProfile(): Profile {','    private data class V15Chat',r'''    private fun v21Fits(p:Profile):Boolean {
+                  val info=ActivityManager.MemoryInfo();(getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
+                  val existing=File(noBackupFilesDir,p.file+".gguf").isFile
+                  val partial=File(noBackupFilesDir,p.file+".part").length().coerceIn(0L,p.limit)
+                  return info.totalMem>=p.total && info.availMem>=p.available && !info.lowMemory && (existing||noBackupFilesDir.usableSpace>=p.limit-partial+300000000L)
+              }
+              private fun chooseProfile(): Profile {
+                  val profiles=listOf(standard,lite)
+                  val preferred=prefs.getString("v21_profile",null)
+                  return profiles.firstOrNull{it.file==preferred&&v21Fits(it)}
+                      ?:profiles.firstOrNull{File(noBackupFilesDir,it.file+".gguf").isFile&&v21Fits(it)}
+                      ?:profiles.firstOrNull{File(noBackupFilesDir,it.file+".part").isFile&&v21Fits(it)}
+                      ?:profiles.firstOrNull{v21Fits(it)}?:lite
+              }
+              private fun v21ModelName(p:Profile)=if(p==standard)v178Label("Equilibrada","Balanced","Equilibrada") else v178Label("Ligera","Light","Leve")
+              private fun v21Count(key:String){val k="v21_count_"+key;prefs.edit().putLong(k,prefs.getLong(k,0L)+1L).apply()}
+              private fun v21PrepareForQuestion(sendPending:Boolean=true){
+                  if(busy||ready)return
+                  if(!v21Fits(profile)){status.text=word("memory");return}
+                  v179PendingLocal=sendPending&&input.text.isNotBlank();prepare(true);if(!busy)v179PendingLocal=false
+              }
+              private fun v21Picker(allowOnline:Boolean,sendPending:Boolean=false){
+                  if(busy||ready)return
+                  val choices=mutableListOf<Triple<String,String,()->Unit>>()
+                  for(p in listOf(standard,lite)){
+                      val existing=File(noBackupFilesDir,p.file+".gguf").isFile
+                      val fit=v21Fits(p)
+                      val note=if(!fit)v178Label(" · No disponible ahora"," · Unavailable now"," · Indisponível agora") else if(existing)v178Label(" · Descargada"," · Downloaded"," · Baixada") else " · "+(p.size/1000000)+" MB"
+                      choices.add(Triple(if(existing)"check" else "download",v21ModelName(p)+note,{
+                          if(!v21Fits(p)){status.text=word("memory");Toast.makeText(this,word("memory"),Toast.LENGTH_LONG).show()}
+                          else{
+                              profile=p;prefs.edit().putString("v21_profile",p.file).apply()
+                              if(existing)v21PrepareForQuestion(sendPending)
+                              else AlertDialog.Builder(this).setTitle(word("prepare")).setMessage(word("consent_v12").replace("{MB}",(p.size/1000000).toString())).setNegativeButton(android.R.string.cancel,null).setPositiveButton(word("download")){_,_->v21PrepareForQuestion(sendPending)}.show()
+                          }
+                      }))
+                  }
+                  if(allowOnline&&input.text.isNotBlank())choices.add(Triple("globe",v178Label("Consultar en línea esta vez","Use online once","Consultar online desta vez"),{v179Ask()}))
+                  v19Sheet(v178Label("IA en este dispositivo","AI on this device","IA neste dispositivo"),choices)
+              }
+          ''')
+          rep('private val v179Mode get() = prefs.getString("v179_mode","auto")?.takeIf{it in listOf("auto","online","local")&&(it!="local"||testMode)} ?: "auto"','private val v179Mode get() = prefs.getString("v179_mode","auto")?.takeIf{it in listOf("auto","online","local")} ?: "auto"')
+          rep('private fun v179CanLocal()=testMode&&ready&&v179Mode!="online"','private fun v179CanLocal()=ready&&v179Mode!="online"')
+          rep('private fun v179Status():String=when{v179CanLocal()->v178Label("IA local lista","Offline AI ready","IA offline pronta");v179Mode=="local"->word(if(testMode)"initial" else "release");else->v178Label("IA en línea · sin descarga","Online AI · no download","IA online · sem download")}','private fun v179Status():String=when{v179CanLocal()->v178Label("IA local lista","Offline AI ready","IA offline pronta");v179Mode=="online"->v178Label("IA en línea","Online AI","IA online");model.isFile->v178Label("IA local disponible","Local AI available","IA local disponível");else->v178Label("Prepara tu IA local","Prepare local AI","Prepare sua IA local")}')
+          rep('val keys=if(testMode)listOf("auto","online","local") else listOf("auto","online")','val keys=listOf("auto","online","local")')
+          rep('v178Label("Sin Internet (Premium de prueba)","Offline (Premium trial)","Offline (Premium de teste)")','v178Label("Sin Internet","Offline","Offline")')
+          rep('if(key=="local"&&!ready)prepare(false);Unit','if(key=="local"&&!ready){if(model.isFile&&v21Fits(profile))v21PrepareForQuestion(false) else v21Picker(false)};Unit')
+          # Preserve text on cancel or failed native initialization. Never silently fall back online.
+          rep('input.isEnabled = !busy && (v179Mode!="local" || v179CanLocal())','input.isEnabled = !busy')
+          region('    private fun v179Send(){','    private fun ask(){',r'''    private fun v179Send(){
+                  if(busy){if(phase=="generation"||phase=="download")work?.cancel();return}
+                  val prompt=input.text.toString().trim()
+                  if(prompt.isNotEmpty()){
+                      val calculated=V21Math.answer(prompt,v178Label("es","en","pt"))
+                      if(calculated!=null){
+                          if(modHistory){v15Current()?.let{if(it.transcript==v15Welcome())it.title=prompt.replace('\n',' ').take(80)}}
+                          input.setText("");if(v16Raw.length>20000)v16SetRaw(v16Raw.takeLast(12000))
+                          v16SetRaw(v16Raw+"\n\n"+word("you")+": "+prompt+"\n\n"+word("assistant")+": "+calculated)
+                          v15RestoreContext=true;v21Count("math");saveHistory();v171ToEnd();status.text=v179Status();controls()
+                          // A later local turn must restore the transcript with this tool answer.
+                          v21OnlineDirty=ready
+                          return
+                      }
+                  }
+                  if(v179Mode=="online"){if(prompt.isNotEmpty())v179Ask();return}
+                  if(v179CanLocal()){if(prompt.isNotEmpty())ask();return}
+                  if(model.isFile&&v21Fits(profile)){v21PrepareForQuestion();return}
+                  v21Picker(v179Mode=="auto",true)
+              }
+          ''')
+          # For local/automatic mode, expose model selection when no engine is loaded.
+          rep('val actions=mutableListOf("model");if(modShare)','val actions=mutableListOf("model");if(!ready)actions.add("select_model");if(modShare)')
+          rep('else->word(it)}}.toTypedArray()','"select_model"->v178Label("Elegir IA local","Choose local AI","Escolher IA local");else->word(it)}}.toTypedArray()')
+          rep('if(actions[index]=="clear"){v14Clear();return@setItems}','if(actions[index]=="clear"){v14Clear();return@setItems}\n            if(actions[index]=="select_model"){v21Picker(false);return@setItems}')
+          rep('}.show()}else prepare(false)','}.show()}else v21Picker(false)')
+          rep('if(resetOk)prepare(false)','if(resetOk){prepare(false);if(!busy)v179PendingLocal=false}else v179PendingLocal=false')
+          # Keep the Premium UI and other test-only modules intact. Count completed responses locally only.
+          rep('input.setText("");if(v16Raw.length>20000)v16SetRaw(v16Raw.takeLast(12000));v16SetRaw(v16Raw+"\\n\\n"+word("you")+": "+prompt+"\\n\\n"+word("assistant")+": "+answer);saveHistory();','input.setText("");if(v16Raw.length>20000)v16SetRaw(v16Raw.takeLast(12000));v16SetRaw(v16Raw+"\\n\\n"+word("you")+": "+prompt+"\\n\\n"+word("assistant")+": "+answer);v21Count("online");v15RestoreContext=true;saveHistory();')
+          # If the online turn changed the history while local was loaded, reset context before next local turn.
+          rep('if(v179CanLocal()){if(prompt.isNotEmpty())ask();return}','if(v179CanLocal()){if(prompt.isNotEmpty()){if(v21OnlineDirty){v179PendingLocal=true;v15ResetEngine();if(!busy)v179PendingLocal=false}else ask()};return}')
+          rep('    private var v179PendingLocal=false','    private var v21OnlineDirty=false\n    private var v179PendingLocal=false')
+          rep('v21Count("online");v15RestoreContext=true;saveHistory();','v21Count("online");v21OnlineDirty=ready;v15RestoreContext=true;saveHistory();')
+          rep('ready=true;v15RestoreContext=modHistory&&v16Raw!=v15Welcome();status.text=word("ready")','ready=true;v21OnlineDirty=false;v15RestoreContext=modHistory&&v16Raw!=v15Welcome();status.text=word("ready")')
+          rep('}};status.text=word("ready") }','}};if(V178Visible.clean(answer.toString()).isNotBlank())v21Count("local");status.text=word("ready") }')
+          rep('body.addView(v14CardLabel(v16Label("no_api")))','body.addView(v14CardLabel(v16Label("no_api")));body.addView(v14CardLabel(v178Label("Respuestas en este dispositivo","Responses on this device","Respostas neste dispositivo")+": "+prefs.getLong("v21_count_local",0L)));body.addView(v14CardLabel(v178Label("Cálculos locales","Local calculations","Cálculos locais")+": "+prefs.getLong("v21_count_math",0L)));body.addView(v14CardLabel(v178Label("Respuestas en línea","Online responses","Respostas online")+": "+prefs.getLong("v21_count_online",0L)))')
+          # Online search is an explicit action through the existing online mode; no external requests are added here.
+          # Strengthen partial downloads without weakening SHA verification.
+          rep('if(append)require(conn.getHeaderField("Content-Range")?.startsWith("bytes $existing-")==true)',r'''if(append){
+                              val m=Regex("bytes (\\d+)-(\\d+)/(\\d+)").matchEntire(conn.getHeaderField("Content-Range").orEmpty())?:throw IllegalStateException("range")
+                              val start=m.groupValues[1].toLong();val end=m.groupValues[2].toLong();val total=m.groupValues[3].toLong()
+                              require(start==existing&&end>=start&&end<total&&total<=profile.limit)
+                              require(conn.contentLengthLong<0L||conn.contentLengthLong==end-start+1)
+                          }''')
+          rep('.remove("v179_consent").commit()', '.remove("v179_consent").remove("v21_count_local").remove("v21_count_math").remove("v21_count_online").commit()')
+          rep('body.addView(v14CardLabel(word(if(testMode) "test" else "release"),18f))','body.addView(v14CardLabel(if(testMode)word("test") else v178Label("Suscripciones aún no disponibles","Subscriptions not available yet","Assinaturas ainda indisponíveis"),18f))')
+          # No premium state, application flags, signing or build-mode checks are changed.
+          assert 'private val testMode get()' in s and 'if(testMode)body.addView(v14Button(v14Label("continue")' in s
+          assert 'digest.digest().joinToString' in s and 'if(!valid(part))' in s and 'v179_consent' in s
+          p.write_text(s)
+          (p.parent/'V21Math.kt').write_text('package com.example.llama\nimport java.math.BigDecimal\nimport java.math.RoundingMode\nimport java.util.Locale\ninternal object V21Math {\n    fun answer(raw:String,lang:String):String? {\n        if(raw.length>160)return null\n        var text=raw.trim().lowercase(Locale.ROOT).replace(\'×\',\'*\').replace(\'÷\',\'/\').replace(\'−\',\'-\')\n        text=text.trimStart(\'¿\').trimEnd(\'?\').trim()\n        text=text.replace(Regex("^(cu[aá]nto es|calcula|calculate|what is|quanto [eé]|calcule)\\\\s+"),"")\n        val num="(-?\\\\d{1,18}(?:[.,]\\\\d{1,12})?)"\n        val pct=Regex("^$num\\\\s*%\\\\s*(?:de|of)\\\\s+$num$").matchEntire(text)\n        val op=Regex("^$num\\\\s*([+*/-]|por|times|mais|menos|m[aá]s|plus|minus)\\\\s*$num$").matchEntire(text)\n        if(pct==null&&op==null)return null\n        fun n(s:String)=BigDecimal(s.replace(\',\',\'.\'))\n        fun fmt(v:BigDecimal)=v.stripTrailingZeros().toPlainString().let{if(lang=="es"||lang=="pt")it.replace(\'.\',\',\')else it}\n        return try {\n            val a=n((pct?:op!!).groupValues[1]);val b=n(if(pct!=null)pct.groupValues[2] else op!!.groupValues[3]);var approximate=false\n            val symbol=if(pct!=null)"%" else when(op!!.groupValues[2]){"por","times","*"->"×";"/"->"÷";"mais","más","mas","plus","+"->"+";else->"−"}\n            val value=when(symbol){"%"->a.multiply(b).movePointLeft(2);"×"->a.multiply(b);"+"->a.add(b);"−"->a.subtract(b);else->{if(b.signum()==0)return when(lang){"es"->"No se puede dividir entre cero.";"pt"->"Não é possível dividir por zero.";else->"Cannot divide by zero."};try{a.divide(b)}catch(e:ArithmeticException){approximate=true;a.divide(b,12,RoundingMode.HALF_UP)}}}\n            val exp=if(pct!=null)fmt(a)+"% "+(if(lang=="en")"of" else "de")+" "+fmt(b) else fmt(a)+" "+symbol+" "+fmt(b)\n            exp+(if(approximate)" ≈ " else " = ")+fmt(value)\n        }catch(e:ArithmeticException){null}catch(e:NumberFormatException){null}\n    }\n}\n')
+          print('PASS: IA local gratuita, selector, consentimiento, calculadora y contadores locales')
+          IA_LOCAL21
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
