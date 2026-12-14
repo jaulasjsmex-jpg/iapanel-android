@@ -1016,6 +1016,125 @@ jobs:
           p.write_text(s)
           print('PASS: controlador diferido a vista adjunta; diagnostico V17.6')
           IA_START176
+      - name: Diseno conversacional V17.8
+        working-directory: llama.cpp/examples/llama.android
+        env:
+          VISUAL_JSON: ${{ inputs.visual }}
+        shell: bash
+        run: |
+          python3 <<'IA_UI178'
+          from pathlib import Path
+          import json,os
+          p=Path('app/src/main/java/com/example/llama/MainActivity.kt');s=p.read_text()
+          def rep(a,b):
+           global s
+           assert s.count(a)==1, 'Bloque inesperado: '+a[:100]
+           s=s.replace(a,b,1)
+          assert 'IA Panel V17.6 | Android API ' in s
+          # Keep safe window initialization and all model/editor functions.
+          rep('    private lateinit var v14Actions: LinearLayout','''    private lateinit var v14Actions: LinearLayout
+              private lateinit var v178Landing: LinearLayout
+              private var v178LastPaint=0L
+              private fun v178Label(es:String,en:String,pt:String)=when(resources.configuration.locales[0].language){"es"->es;"pt"->pt;else->en}
+              private fun v178Tile(label:String,icon:String,tint:Int,action:()->Unit):Button {
+                  val b=v14Button(label, false, action);b.gravity=android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+                  b.textSize=14f;b.maxLines=2;b.setPadding(dp(12),dp(10),dp(12),dp(10));b.minHeight=dp(76)
+                  val id=resources.getIdentifier("ia_v16_"+icon,"drawable",packageName)
+                  if(id!=0){val d=runCatching{getDrawable(id)?.mutate()}.getOrNull();d?.setTint(tint);b.setCompoundDrawablesRelativeWithIntrinsicBounds(null,d,null,null);b.compoundDrawablePadding=dp(6)}
+                  return b
+              }
+              private fun v178Translate(){if(!busy){v14Page("home");if(testMode){if(!ready){prepare(false);return};input.setText(v16Label("translate_prompt"));input.setSelection(input.length());input.requestFocus()}}}
+              private fun v178More(){
+                  if(busy)return
+                  val labels=mutableListOf(v16Label("local"));val actions=mutableListOf<()->Unit>({showSettings()})
+                  if(modCopy){labels.add(word("copy"));actions.add{(getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("IA",v16Raw));Toast.makeText(this,word("copied"),Toast.LENGTH_SHORT).show()};labels.add(v16Label("copy_code"));actions.add{v16CopyCode()}}
+                  if(modCode){labels.add(v17Label("title"));actions.add{v17Open()}}
+                  if(modTranslate){labels.add(v16Label("translate_tool"));actions.add{v178Translate()}}
+                  if(modShare){labels.add(word("share"));actions.add{startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,v16Raw),word("share")))}}
+                  AlertDialog.Builder(this).setItems(labels.toTypedArray()){_,i->actions[i]()}.setNegativeButton(android.R.string.cancel,null).show()
+              }
+              private fun v178NavStyle(button:Button,key:String,selected:Boolean){
+                  v14Style(button,false);button.background=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(v14Mix(bg,fg,0.15f)),v14Shape(Color.TRANSPARENT,12),null)
+                  button.setTextColor(if(selected) v14Mix(accent,fg,0.35f) else v14Muted);button.textSize=10f;button.maxLines=1
+                  button.setPadding(dp(1),dp(5),dp(1),dp(4));if(android.os.Build.VERSION.SDK_INT>=26)button.setAutoSizeTextTypeUniformWithConfiguration(8,11,1,android.util.TypedValue.COMPLEX_UNIT_SP)
+                  v14Icon(button,key,if(selected)v14Mix(accent,fg,0.35f) else v14Muted);button.isSelected=selected
+              }''')
+          rep('chat.text=out','''chat.text=out
+                  if(::v178Landing.isInitialized){val empty=v16Raw==v15Welcome();v178Landing.visibility=if(empty)View.VISIBLE else View.GONE;chat.visibility=if(empty)View.GONE else View.VISIBLE;(chat.parent as? LinearLayout)?.gravity=if(empty)android.view.Gravity.CENTER_VERTICAL else android.view.Gravity.TOP}''')
+          rep('for((key,button) in v14Tabs){val selected=key==page||(key=="settings"&&page=="detail");v14Style(button,selected);button.textSize=12f;v14Icon(button,key,if(selected)ink(accent) else fg);button.isSelected=selected}', 'for((key,button) in v14Tabs){v178NavStyle(button,key,key==page||(key=="settings"&&page=="detail"))}')
+          rep('send.text = word(when { phase=="generation" -> "stop"; phase=="download" -> "pause"; ready -> "send"; else -> "prepare" })','''val label=word(when { phase=="generation" -> "stop"; phase=="download" -> "pause"; ready -> "send"; else -> "prepare" })
+                  send.text=when {phase=="generation"->"■";phase=="download"->"Ⅱ";ready->"↑";else->label};send.contentDescription=label
+                  send.layoutParams=LinearLayout.LayoutParams(if(ready||phase=="generation"||phase=="download")dp(48) else -2,dp(48)).apply{marginStart=dp(4)}''')
+          rep('        top.addView(v14Title,LinearLayout.LayoutParams(0,-2,1f))','        val menu=v14Button("☰"){v14Page(if(modHistory)"history" else "tools")};menu.contentDescription=if(modHistory)v14Label("history") else v16Label("tools");menu.textSize=23f;menu.background=v14Shape(Color.TRANSPARENT,16);top.addView(menu,LinearLayout.LayoutParams(dp(44),dp(48)))\n        top.addView(v14Title,LinearLayout.LayoutParams(0,-2,1f))')
+          rep('v14New=v14Button(v14Label("new_chat")){v15New()};v14Icon(v14New,"new",fg);top.addView(v14New,LinearLayout.LayoutParams(-2,-2))','''v14New=v14Button("+"){v15New()};v14New.contentDescription=v14Label("new_chat");v14New.textSize=26f;v14New.background=v14Shape(Color.TRANSPARENT,18);top.addView(v14New,LinearLayout.LayoutParams(dp(48),dp(48)))''')
+          start=s.index('        status=text(13f).apply');end=s.index('        root.addView(v14Nav);setContentView(root);v14Page("home")',start)
+          s=s[:start]+'''        status=text(12f).apply{setTextColor(v14Muted);setTextIsSelectable(false);setPadding(dp(4),dp(3),dp(4),dp(6))};v14Home.addView(status)
+                  chat=text(16f).apply { setPadding(dp(6),dp(12),dp(6),dp(16));setLineSpacing(dp(4).toFloat(),1.12f) }
+                  val content=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=android.view.Gravity.CENTER_VERTICAL}
+                  v178Landing=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(4),dp(18),dp(4),dp(18))}
+                  v178Landing.addView(text(32f).apply{text="✧";setTextColor(accent);gravity=android.view.Gravity.CENTER;setTextIsSelectable(false)})
+                  v178Landing.addView(v14CardLabel(v15Welcome(),26f).apply{gravity=android.view.Gravity.CENTER;setTypeface(typeface,Typeface.BOLD);setPadding(dp(4),dp(12),dp(4),dp(22))})
+                  val cards=mutableListOf<Button>()
+                  if(modCode)cards.add(v178Tile(v16Label("code_tool"),"code_tool",Color.rgb(76,175,115)){v17Open()})
+                  if(modTranslate&&testMode)cards.add(v178Tile(v16Label("translate_tool"),"translate_tool",Color.rgb(41,170,160)){v178Translate()})
+                  cards.add(v178Tile(v16Label("local"),"local",accent){if(!ready&&testMode)prepare(false)else v16Open("local")})
+                  cards.add(v178Tile(v16Label("personalize"),"personalize",v14Mix(accent,fg,0.3f)){v16Open("personalize")})
+                  for(pair in cards.chunked(2)){
+                      val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL};v178Landing.addView(row,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(8)})
+                      for(b in pair)row.addView(b,LinearLayout.LayoutParams(0,dp(84),1f).apply{marginStart=dp(4);marginEnd=dp(4)})
+                      if(pair.size==1)row.addView(View(this),LinearLayout.LayoutParams(0,dp(84),1f))
+                  }
+                  content.addView(v178Landing,LinearLayout.LayoutParams(-1,-2));content.addView(chat,LinearLayout.LayoutParams(-1,-2))
+                  scroll=ScrollView(this).apply{isFillViewport=true;addView(content);clipToPadding=false};v14Home.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+                  v16SetRaw(v15Load())
+                  // Keep quick actions in a compact menu; no fake image/voice controls.
+                  v14Actions=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;visibility=View.GONE}
+                  val composer=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL;setPadding(dp(5),dp(5),dp(5),dp(5));background=v14Shape(v14Mix(bg,fg,0.09f),28,v14Mix(bg,fg,0.15f))}
+                  settings=v14Button("+"){v178More()};settings.contentDescription=v178Label("Más herramientas","More tools","Mais ferramentas");settings.textSize=25f;settings.background=v14Shape(Color.TRANSPARENT,20);composer.addView(settings,LinearLayout.LayoutParams(dp(44),dp(48)))
+                  input=EditText(this).apply{hint=visual("placeholder",word("hint"));maxLines=4;minLines=1;inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;setTextColor(fg);setHintTextColor(v14Muted);setTextSize(16f);background=null;setPadding(dp(4),dp(8),dp(4),dp(8))};composer.addView(input,LinearLayout.LayoutParams(0,-2,1f))
+                  send=v14Button(word("send"),true){if(busy){if(phase=="generation"||phase=="download")work?.cancel()}else if(ready)ask()else prepare(false)};send.textSize=18f;composer.addView(send,LinearLayout.LayoutParams(-2,dp(48)));v14Home.addView(composer)
+                  v14Nav=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;setPadding(0,dp(4),0,0)}
+                  val line=View(this).apply{setBackgroundColor(v14Mix(bg,fg,0.15f))};root.addView(line,LinearLayout.LayoutParams(-1,dp(1)).apply{topMargin=dp(8)})
+                  for(key in listOf("home","history","tools","premium","settings")){
+                      if(key=="history"&&!modHistory)continue
+                      val label=if(key=="tools")v16Label(key) else v14Label(key);val b=v14Button(label){v14Page(key)};b.contentDescription=label;v14Tabs.add(key to b)
+                      v14Nav.addView(b,LinearLayout.LayoutParams(0,dp(56),1f))
+                  }
+          '''+s[end:]
+          # Keep history cards with title/preview tappable and secondary actions.
+          rep('val search=EditText(this).apply{hint=v15Label("search");setSingleLine(true);setTextColor(fg);setHintTextColor(v14Muted)}','val search=EditText(this).apply{hint=v15Label("search");setSingleLine(true);setTextColor(fg);setHintTextColor(v14Muted);setPadding(dp(14),dp(12),dp(14),dp(12));background=v14Shape(v14Surface,24)}')
+          rep('body.addView(search,LinearLayout.LayoutParams(-1,-2));body.addView(v14Button(v14Label("new_chat"),true){v15New()})','body.addView(search,LinearLayout.LayoutParams(-1,-2));body.addView(v14Button("+ "+v15Label("new"),true){v15New()},LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(10);bottomMargin=dp(8)})')
+          rep('card.addView(v14Button(v15Label("open"),true){v15Switch(c.id)})','title.setOnClickListener{v15Switch(c.id)};preview.setOnClickListener{v15Switch(c.id)};card.setOnClickListener{v15Switch(c.id)};card.contentDescription=c.title+". "+v15Label("open")')
+          rep('actions.addView(v14Button(v15Label("rename")){v15Rename(c)},LinearLayout.LayoutParams(0,-2,1f));actions.addView(v14Button(v15Label("delete")){v15Delete(c)},LinearLayout.LayoutParams(0,-2,1f));card.addView(actions)','''val rename=v14Button(v15Label("rename")){v15Rename(c)};val delete=v14Button(v15Label("delete")){v15Delete(c)}
+                          for(b in listOf(rename,delete)){b.background=v14Shape(Color.TRANSPARENT,12);b.textSize=12f;actions.addView(b,LinearLayout.LayoutParams(0,-2,1f))};delete.setTextColor(if(fg==Color.WHITE)Color.rgb(255,140,140) else Color.rgb(170,40,40));card.addView(actions)''')
+          # Separate response reasoning markers from visible text during streaming. Don't change user prompt or saved previous messages.
+          rep('        work=lifecycleScope.launch {\n            try { withContext(Dispatchers.Default){engine!!.sendUserPrompt(request+"\\n/no_think").collect{token->\n                withContext(Dispatchers.Main){v16Raw+=token;chat.append(token);scroll.post{scroll.fullScroll(View.FOCUS_DOWN)}}', '''        val prefix=v16Raw;val answer=StringBuilder();v178LastPaint=0L
+                  val language=v178Label("Responde en español salvo que el usuario pida otro idioma.","Answer in English unless the user asks for another language.","Responda em português, salvo se o usuário pedir outro idioma.")
+                  work=lifecycleScope.launch {
+                      try { withContext(Dispatchers.Default){engine!!.sendUserPrompt(language+"\\n"+request+"\\n/no_think").collect{token->
+                          withContext(Dispatchers.Main){answer.append(token);v16Raw=prefix+V178Visible.clean(answer.toString());val now=android.os.SystemClock.uptimeMillis();if(now-v178LastPaint>=120){v178LastPaint=now;v16Render();scroll.post{scroll.fullScroll(View.FOCUS_DOWN)}}}''')
+          rep('IA Panel V17.6 | Android API ','IA Panel V17.8 | Android API ')
+          lang=json.loads(os.environ.get('VISUAL_JSON','{}')).get('language','es');assert lang in ('es','en','pt')
+          s=s.replace('when(resources.configuration.locales[0].language){"es"->es;"pt"->pt;else->en}', 'when("'+lang+'"){"es"->es;"pt"->pt;else->en}',1)
+          p.write_text(s)
+          (p.parent/'V178Visible.kt').write_text('''package com.example.llama
+          internal object V178Visible {
+              fun clean(raw:String):String {
+                  val out=StringBuilder();var at=0;var hidden=false
+                  val start="<think>";val end="</think>"
+                  while(at<raw.length){
+                      val marker=if(hidden)end else start
+                      if(raw.regionMatches(at,marker,0,marker.length,true)){hidden=!hidden;at+=marker.length;continue}
+                      if(!hidden&&raw.regionMatches(at,end,0,end.length,true)){at+=end.length;continue}
+                      if(raw[at]=='<'&&raw.length-at<end.length&&listOf(start,end).any{it.startsWith(raw.substring(at),true)})break
+                      if(!hidden)out.append(raw[at]);at++
+                  }
+                  return out.toString().trimStart()
+              }
+          }
+          ''')
+          print('PASS: inicio, tarjetas, historial, barra compacta y filtro de etiquetas. V17.6 preservada')
+          IA_UI178
       - name: Identificar motor nativo V17.4
         id: ia_native_key
         continue-on-error: true
