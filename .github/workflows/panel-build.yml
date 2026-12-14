@@ -550,6 +550,233 @@ jobs:
           ET.ElementTree(root).write(app/'res/values/ia_v15.xml',encoding='utf-8',xml_declaration=True)
           print('PASS: V15 historial por chat y migración local; motores sin cambios')
           PYHIST15
+      - name: Configuracion y formato V16.1
+        working-directory: llama.cpp/examples/llama.android
+        env:
+          VISUAL_JSON: ${{ inputs.visual }}
+        shell: bash
+        run: |
+          python3 <<'PYFORMAT16'
+          import json,os,xml.etree.ElementTree as ET
+          from pathlib import Path
+          app=Path('app/src/main');p=app/'java/com/example/llama/MainActivity.kt';s=p.read_text()
+          def rep(old,new):
+           global s
+           assert s.count(old)==1, 'Plantilla incompatible: '+old[:110]
+           s=s.replace(old,new,1)
+          assert 'private fun v15Load(' in s and 'private fun v16Render(' not in s
+          UI=r'''    private var v16Raw=""
+              private var v16Category=""
+              private fun v16Label(key:String):String=getString(resources.getIdentifier("ia_v16_"+key,"string",packageName))
+              private fun v16SetRaw(value:String){v16Raw=value;v16Render()}
+              private fun v16Render(){
+                  val out=android.text.SpannableStringBuilder()
+                  for(p in V16Format.render(v16Raw,word("you"),word("assistant"))){
+                      val a=out.length;out.append(p.text);val b=out.length;if(a==b)continue
+                      fun span(x:Any){out.setSpan(x,a,b,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)}
+                      when(p.style){
+                          "bold"->span(android.text.style.StyleSpan(Typeface.BOLD))
+                          "italic"->span(android.text.style.StyleSpan(Typeface.ITALIC))
+                          "heading"->{span(android.text.style.StyleSpan(Typeface.BOLD));span(android.text.style.RelativeSizeSpan(1.25f))}
+                          "code","inlineCode","codeTitle","table"->{span(android.text.style.TypefaceSpan("monospace"));span(android.text.style.BackgroundColorSpan(v14Surface));if(p.style=="codeTitle")span(android.text.style.StyleSpan(Typeface.BOLD))}
+                      }
+                  }
+                  chat.text=out
+              }
+              private fun v16CopyCode(){
+                  if(!modCopy||busy)return
+                  val blocks=V16Format.codeBlocks(v16Raw,word("assistant"),word("you"))
+                  if(blocks.isEmpty()){Toast.makeText(this,v16Label("no_code"),Toast.LENGTH_SHORT).show();return}
+                  fun copy(code:String){(getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Code",code));Toast.makeText(this,word("copied"),Toast.LENGTH_SHORT).show()}
+                  if(blocks.size==1){copy(blocks.first());return}
+                  AlertDialog.Builder(this).setTitle(v16Label("copy_code")).setItems(blocks.mapIndexed{i,b->"${i+1}. "+b.replace('\n',' ').take(65)}.toTypedArray()){_,i->copy(blocks[i])}.setNegativeButton(android.R.string.cancel,null).show()
+              }
+              private fun v16Section(body:LinearLayout,title:String):LinearLayout{
+                  body.addView(v14CardLabel(title,13f).apply{setTextColor(v14Muted)})
+                  val card=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(4),dp(8),dp(4));background=v14Shape(v14Surface,22,v14Mix(bg,fg,0.12f))}
+                  body.addView(card,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(12)});return card
+              }
+              private fun v16Row(card:LinearLayout,key:String,detail:String="",icon:String=key,action:()->Unit){
+                  if(card.childCount>0)card.addView(View(this).apply{setBackgroundColor(v14Mix(bg,fg,0.14f))},LinearLayout.LayoutParams(-1,dp(1)))
+                  val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL;minimumHeight=dp(60);setPadding(dp(8),dp(8),dp(8),dp(8));isClickable=true;isFocusable=true;background=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(v14Mix(bg,fg,0.2f)),null,android.graphics.drawable.ColorDrawable(Color.WHITE));setOnClickListener{action()}}
+                  val res=resources.getIdentifier("ia_v16_"+icon,"drawable",packageName)
+                  if(res!=0)row.addView(ImageView(this).apply{setImageResource(res);setColorFilter(fg);importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},LinearLayout.LayoutParams(dp(24),dp(24)).apply{marginEnd=dp(12)})
+                  val labels=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
+                  labels.addView(v14CardLabel(v16Label(key),16f).apply{setPadding(0,0,0,0)})
+                  if(detail.isNotBlank())labels.addView(v14CardLabel(detail,13f).apply{setPadding(0,dp(4),0,0);setTextColor(v14Muted)})
+                  row.addView(labels,LinearLayout.LayoutParams(0,-2,1f));row.addView(v14CardLabel("›",22f).apply{setTextColor(v14Muted)});card.addView(row)
+              }
+              private fun v16Settings(body:LinearLayout){
+                  val search=EditText(this).apply{hint=v16Label("search_settings");setSingleLine(true);setTextColor(fg);setHintTextColor(v14Muted);setPadding(dp(16),dp(12),dp(16),dp(12));background=v14Shape(v14Surface,28)};body.addView(search,LinearLayout.LayoutParams(-1,-2))
+                  val list=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};body.addView(list)
+                  val sections=listOf("assistant_group" to listOf("personalize","local","premium"),"device_group" to listOf("general","storage","limits"),"data_group" to (listOf("privacy")+(if(modHistory)listOf("history_data") else emptyList())))
+                  fun render(q:String){
+                      list.removeAllViews()
+                      for((group,keys) in sections){val matched=keys.filter{v16Label(it).contains(q,true)||v16Label(it+"_detail").contains(q,true)};if(matched.isEmpty())continue;val card=v16Section(list,v16Label(group));for(key in matched)v16Row(card,key,v16Label(key+"_detail")){if(key=="premium")v14Page("premium")else v16Open(key)}}
+                      if(list.childCount==0)list.addView(v14CardLabel(v16Label("no_results")))
+                  }
+                  render("");search.addTextChangedListener(object:android.text.TextWatcher{override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){};override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){render(s?.toString()?.trim()?:"")};override fun afterTextChanged(s:android.text.Editable?){} })
+              }
+              private fun v16Open(key:String){v16Category=key;v14Page("detail")}
+              private fun v16Detail(body:LinearLayout){
+                  val key=v16Category;body.addView(v14Button(v16Label("back")){v14Page("settings")})
+                  body.addView(v14CardLabel(v16Label(key),23f).apply{setTypeface(typeface,Typeface.BOLD)})
+                  body.addView(v14CardLabel(v16Label(key+"_detail"),14f).apply{setTextColor(v14Muted)})
+                  when(key){
+                      "general"->{
+                          val card=v16Section(body,v16Label("appearance"))
+                          val choices=listOf("app_theme","light","dark");for(theme in choices)v16Row(card,theme,if(prefs.getString("v16_theme","app_theme")==theme)v16Label("selected") else "", "general"){
+                              if(busy)return@v16Row
+                              AlertDialog.Builder(this).setMessage(v16Label(if(modHistory)"theme_confirm" else "theme_no_history")).setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok){_,_->saveHistory();if(prefs.edit().putString("v16_theme",theme).commit())recreate()}.show()
+                          }
+                          body.addView(v14CardLabel(v16Label("app_language")+": "+v16Label("language_name"),14f))
+                      }
+                      "personalize"->{
+                          val field=EditText(this).apply{setTextColor(fg);setHintTextColor(v14Muted);hint=v16Label("instructions_hint");minLines=3;maxLines=6;filters=arrayOf(android.text.InputFilter.LengthFilter(600));setText(prefs.getString("v16_instructions","")?:"")};body.addView(field)
+                          body.addView(v14Button(v16Label("save"),true){if(!busy){val value=field.text.toString().trim();if(prefs.edit().putString("v16_instructions",value).commit()){Toast.makeText(this,v16Label("saved"),Toast.LENGTH_SHORT).show();v14Page("home");if(ready)v15ResetEngine()}}})
+                          body.addView(v14CardLabel(v16Label("instructions_note"),14f))
+                      }
+                      "local","storage"->{
+                          var bytes=0L;var complete=0;var partial=0
+                          for(p in listOf(lite,standard)){val f=File(noBackupFilesDir,p.file+".gguf");val part=File(noBackupFilesDir,p.file+".part");if(f.isFile){complete++;bytes+=f.length()};if(part.isFile){partial++;bytes+=part.length()}}
+                          body.addView(v14CardLabel(v16Label("disk_used")+": "+(bytes/1000000)+" MB"));body.addView(v14CardLabel(v16Label("disk_free")+": "+(noBackupFilesDir.usableSpace/1000000)+" MB"));body.addView(v14CardLabel(v16Label("downloaded")+": $complete · "+v16Label("partial")+": $partial"))
+                          if(key=="local")body.addView(v14CardLabel(word(if(ready)"ready" else "initial")))
+                          val manage=v14Button(v16Label("manage_model"),true){v14Page("home");showSettings()};manage.isEnabled=testMode&&!busy;body.addView(manage)
+                          if(!testMode)body.addView(v14CardLabel(word("release"),14f))
+                      }
+                      "limits"->{body.addView(v14CardLabel(v16Label("limits_text")));body.addView(v14CardLabel(if(modHistory)v16Label("history_limit") else v16Label("history_off")));body.addView(v14CardLabel(v16Label("no_api")))}
+                      "history_data"->{body.addView(v14CardLabel(v16Label("chat_count")+": "+v15Chats.size+" / 50"));body.addView(v14Button(v14Label("history"),true){v14Page("history")})}
+                      "privacy"->{
+                          body.addView(v14CardLabel(v16Label("privacy_text")))
+                          if(modShare)body.addView(v14Button(v16Label("share_current")){startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,v16Raw),word("share")))})
+                          body.addView(v14Button(v16Label("delete_all")){v16DeleteAll()})
+                      }
+                  }
+              }
+              private fun v16DeleteAll(){
+                  if(busy)return
+                  AlertDialog.Builder(this).setTitle(v16Label("delete_all")).setMessage(v16Label("delete_confirm")).setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok){_,_->
+                      if(!prefs.edit().remove("v15_chats").remove("v15_active").remove("transcript").remove("v16_instructions").commit()){Toast.makeText(this,v15Label("save_error"),Toast.LENGTH_LONG).show();return@setPositiveButton}
+                      v15Chats.clear();v15Active="";v15Loaded=false;v15Writable=true;v15RestoreContext=false;v16SetRaw(v15Load());input.setText("");v14Page("home");v15ResetEngine()
+                  }.show()
+              }
+              private fun v16Tools(body:LinearLayout){
+                  val search=EditText(this).apply{hint=v16Label("search_tools");setSingleLine(true);setTextColor(fg);setHintTextColor(v14Muted);setPadding(dp(16),dp(12),dp(16),dp(12));background=v14Shape(v14Surface,28)};body.addView(search)
+                  val area=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};body.addView(area)
+                  val keys=mutableListOf("chat_tool");if(modCode&&testMode)keys.add("code_tool");if(modTranslate&&testMode)keys.add("translate_tool");if(modHistory)keys.add("history_data");keys.addAll(listOf("personalize","storage","privacy"))
+                  fun open(key:String){when(key){"chat_tool"->v14Page("home");"code_tool","translate_tool"->{v14Page("home");if(testMode){input.setText(v16Label(if(key=="code_tool")"code_prompt" else "translate_prompt"));input.setSelection(input.length());input.requestFocus()}};"history_data"->v14Page("history");else->v16Open(key)}}
+                  fun render(q:String){
+                      area.removeAllViews();val found=keys.filter{v16Label(it).contains(q,true)};if(found.isEmpty())area.addView(v14CardLabel(v16Label("no_results")))
+                      for(pair in found.chunked(2)){
+                          val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL};area.addView(row,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(10)})
+                          for(key in pair){
+                              val b=v14Button(v16Label(key)){open(key)};b.textSize=16f;b.gravity=android.view.Gravity.CENTER;b.minHeight=dp(112)
+                              val res=resources.getIdentifier("ia_v16_"+key,"drawable",packageName);if(res!=0){val d=getDrawable(res)?.mutate();d?.setTint(if(bg==Color.WHITE)Color.rgb(50,85,160) else v14Mix(accent,fg,0.55f));b.setCompoundDrawablesRelativeWithIntrinsicBounds(null,d,null,null);b.compoundDrawablePadding=dp(10)}
+                              row.addView(b,LinearLayout.LayoutParams(0,dp(112),1f).apply{marginStart=dp(4);marginEnd=dp(4)})
+                          };if(pair.size==1)row.addView(View(this),LinearLayout.LayoutParams(0,dp(112),1f))
+                      }
+                  }
+                  render("");search.addTextChangedListener(object:android.text.TextWatcher{override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){};override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){render(s?.toString()?.trim()?:"")};override fun afterTextChanged(s:android.text.Editable?){} })
+              }
+          '''
+          FORMAT=r'''package com.example.llama
+          
+          internal object V16Format {
+              data class Piece(val text:String,val style:String="plain")
+              private val inline=Regex("(\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__|`[^`\\n]+`|\\*[^*\\n]+\\*|_[^_\\n]+_)")
+              private fun addInline(out:MutableList<Piece>,line:String,base:String="plain") {
+                  var at=0
+                  for(m in inline.findAll(line)) {
+                      if(m.range.first>at)out.add(Piece(line.substring(at,m.range.first),base))
+                      val t=m.value
+                      val n=if(t.startsWith("**")||t.startsWith("__"))2 else 1
+                      out.add(Piece(t.substring(n,t.length-n),if(t.startsWith("`"))"inlineCode" else if(n==2)"bold" else "italic"))
+                      at=m.range.last+1
+                  }
+                  if(at<line.length)out.add(Piece(line.substring(at),base))
+              }
+              fun render(raw:String,you:String,assistant:String):List<Piece> {
+                  val out=mutableListOf<Piece>();var answer=false;var code=false
+                  for((index,line) in raw.split('\n').withIndex()) {
+                      if(index>0)out.add(Piece("\n",if(code)"code" else "plain"))
+                      val a=assistant+": ";val u=you+": "
+                      if(!code&&(line.startsWith(a)||line.startsWith(u))) {
+                          answer=line.startsWith(a);val prefix=if(answer)a else u
+                          out.add(Piece(prefix,"bold"))
+                          val rest=line.substring(prefix.length)
+                          if(!answer){out.add(Piece(rest));continue}
+                          if(rest.trimStart().startsWith("```")){code=true;out.add(Piece(rest.trimStart().drop(3).ifBlank{"Code"},"codeTitle"))}
+                          else {val h=Regex("^#{1,6}\\s+").find(rest);if(h!=null)addInline(out,rest.substring(h.value.length),"heading") else addInline(out,rest)}
+                          continue
+                      }
+                      if(!answer){out.add(Piece(line));continue}
+                      val t=line.trimStart()
+                      if(t.startsWith("```")) {if(!code){out.add(Piece(t.drop(3).ifBlank{"Code"},"codeTitle"));code=true}else{code=false};continue}
+                      if(code){out.add(Piece(line,"code"));continue}
+                      val heading=Regex("^#{1,6}\\s+").find(t)
+                      when {
+                          heading!=null -> addInline(out,t.substring(heading.value.length),"heading")
+                          t.startsWith("- ")||t.startsWith("* ") -> {out.add(Piece("• "));addInline(out,t.drop(2))}
+                          t.contains('|')&&t.count{it=='|'}>=2 -> out.add(Piece(line,"table"))
+                          else -> addInline(out,line)
+                      }
+                  }
+                  return out
+              }
+              fun codeBlocks(raw:String,assistant:String,you:String):List<String> {
+                  val out=mutableListOf<String>();var answer=false;var block:StringBuilder?=null
+                  for(original in raw.split('\n')) {
+                      var line=original
+                      if(block==null){if(line.startsWith(you+": ")){answer=false;continue};if(line.startsWith(assistant+": ")){answer=true;line=line.substring(assistant.length+2)}}
+                      if(!answer)continue
+                      if(line.trimStart().startsWith("```")){
+                          if(block==null)block=StringBuilder() else {val b=block.toString().trimEnd('\n');if(b.isNotBlank())out.add(b);block=null}
+                      }else block?.append(line)?.append('\n')
+                  }
+                  return out.takeLast(30)
+              }
+          }
+          '''
+          LABELS=[['tools', 'Herramientas', 'Tools', 'Ferramentas'], ['search_settings', 'Buscar en configuración', 'Search settings', 'Buscar nas configurações'], ['search_tools', 'Buscar herramientas', 'Search tools', 'Buscar ferramentas'], ['assistant_group', 'Asistente', 'Assistant', 'Assistente'], ['device_group', 'Dispositivo', 'Device', 'Dispositivo'], ['data_group', 'Privacidad y datos', 'Privacy and data', 'Privacidade e dados'], ['personalize', 'Personalizar IA', 'Customize AI', 'Personalizar IA'], ['personalize_detail', 'Instrucciones y estilo de respuesta', 'Instructions and response style', 'Instruções e estilo de resposta'], ['local', 'IA sin Internet', 'Offline AI', 'IA offline'], ['local_detail', 'Preparar el asistente local', 'Prepare the local assistant', 'Preparar o assistente local'], ['premium', 'Premium', 'Premium', 'Premium'], ['premium_detail', 'Consultar el estado de prueba', 'View test status', 'Consultar estado de teste'], ['general', 'General', 'General', 'Geral'], ['general_detail', 'Apariencia e idioma configurado', 'Appearance and configured language', 'Aparência e idioma configurado'], ['storage', 'Almacenamiento', 'Storage', 'Armazenamento'], ['storage_detail', 'Espacio y descargas locales', 'Space and local downloads', 'Espaço e downloads locais'], ['limits', 'Uso y límites', 'Usage and limits', 'Uso e limites'], ['limits_detail', 'Capacidad de la versión actual', 'Current version capacity', 'Capacidade da versão atual'], ['privacy', 'Centro de privacidad', 'Privacy center', 'Central de privacidade'], ['privacy_detail', 'Administrar datos locales', 'Manage local data', 'Gerenciar dados locais'], ['history_data', 'Historial y datos', 'History and data', 'Histórico e dados'], ['history_data_detail', 'Conversaciones guardadas', 'Saved conversations', 'Conversas salvas'], ['no_results', 'No se encontraron resultados', 'No results found', 'Nenhum resultado encontrado'], ['back', 'Volver a configuración', 'Back to settings', 'Voltar aos ajustes'], ['appearance', 'Apariencia', 'Appearance', 'Aparência'], ['app_theme', 'Diseño de la aplicación', 'App theme', 'Tema do aplicativo'], ['light', 'Modo claro', 'Light mode', 'Modo claro'], ['dark', 'Modo oscuro', 'Dark mode', 'Modo escuro'], ['selected', 'Seleccionado', 'Selected', 'Selecionado'], ['theme_confirm', 'Se reiniciará esta pantalla para aplicar el tema. Se conserva el historial guardado.', 'This screen will restart to apply the theme. Saved history is kept.', 'A tela será reiniciada para aplicar o tema. O histórico salvo será mantido.'], ['theme_no_history', 'Se reiniciará la pantalla. El historial está desactivado y el chat actual se perderá.', 'The screen will restart. History is off and the current chat will be lost.', 'A tela será reiniciada. O histórico está desativado e a conversa atual será perdida.'], ['app_language', 'Idioma de la aplicación', 'App language', 'Idioma do aplicativo'], ['language_name', 'Español', 'English', 'Português'], ['instructions_hint', 'Ejemplo: responde con explicaciones breves.', 'Example: respond with short explanations.', 'Exemplo: responda com explicações breves.'], ['save', 'Guardar', 'Save', 'Salvar'], ['saved', 'Cambios guardados', 'Changes saved', 'Alterações salvas'], ['instructions_note', 'Máximo 600 caracteres. Se aplican al preparar el motor local. No es memoria automática.', 'Up to 600 characters. Applied when preparing the local engine. Not automatic memory.', 'Até 600 caracteres. Aplicados ao preparar o motor local. Não é memória automática.'], ['disk_used', 'Espacio de modelos y descargas', 'Model and download space', 'Espaço de modelos e downloads'], ['disk_free', 'Espacio libre del dispositivo', 'Free device space', 'Espaço livre do dispositivo'], ['downloaded', 'Archivos completos', 'Complete files', 'Arquivos completos'], ['partial', 'Descargas parciales', 'Partial downloads', 'Downloads parciais'], ['manage_model', 'Administrar descarga de IA', 'Manage AI download', 'Gerenciar download da IA'], ['limits_text', 'Hasta 2000 caracteres por pregunta. Capacidad según la memoria del teléfono.', 'Up to 2000 characters per question. Capacity depends on device memory.', 'Até 2000 caracteres por pergunta. A capacidade depende da memória do aparelho.'], ['history_limit', 'Hasta 50 conversaciones y 30000 caracteres por conversación guardada.', 'Up to 50 chats and 30000 characters per saved conversation.', 'Até 50 conversas e 30000 caracteres por conversa salva.'], ['history_off', 'Historial desactivado en esta aplicación.', 'History disabled in this app.', 'Histórico desativado neste aplicativo.'], ['no_api', 'El chat local no utiliza APIs de IA de pago.', 'Local chat does not use paid AI APIs.', 'O chat local não usa APIs de IA pagas.'], ['chat_count', 'Conversaciones guardadas', 'Saved conversations', 'Conversas salvas'], ['privacy_text', 'Los chats y las instrucciones se guardan localmente. Puedes eliminarlos aquí. Los modelos se administran por separado. La descarga inicial necesita Internet.', 'Chats and instructions are stored locally. You can delete them here. Models are managed separately. Initial download needs Internet.', 'Conversas e instruções são salvas localmente. Você pode apagá-las aqui. Modelos são gerenciados separadamente. O download inicial precisa de Internet.'], ['share_current', 'Compartir conversación actual', 'Share current conversation', 'Compartilhar conversa atual'], ['delete_all', 'Eliminar historial e instrucciones', 'Delete history and instructions', 'Apagar histórico e instruções'], ['delete_confirm', 'Se eliminarán todas las conversaciones e instrucciones de este dispositivo. No se borrarán los modelos descargados. No se puede deshacer.', 'All chats and instructions on this device will be deleted. Downloaded models will remain. This cannot be undone.', 'Todas as conversas e instruções deste aparelho serão apagadas. Os modelos baixados serão mantidos. Não é possível desfazer.'], ['chat_tool', 'Conversar', 'Chat', 'Conversar'], ['code_tool', 'Programación', 'Coding', 'Programação'], ['translate_tool', 'Traducir', 'Translate', 'Traduzir'], ['code_prompt', 'Ayúdame a programar: ', 'Help me code: ', 'Ajude-me a programar: '], ['translate_prompt', 'Traduce este texto: ', 'Translate this text: ', 'Traduza este texto: '], ['copy_code', 'Copiar código', 'Copy code', 'Copiar código'], ['no_code', 'No hay bloques de código completos.', 'No complete code blocks found.', 'Nenhum bloco de código completo.']]
+          # Keep original transcript separate from the rendered text. Streaming still uses raw tokens.
+          s=s.replace('chat.text.toString()', 'v16Raw')
+          rep('chat.text.length>20000)chat.text=chat.text.takeLast(12000)', 'v16Raw.length>20000)v16SetRaw(v16Raw.takeLast(12000))')
+          assert s.count('chat.text=target.transcript')==2
+          s=s.replace('chat.text=target.transcript','v16SetRaw(target.transcript)')
+          rep('chat.text=v15Welcome();','v16SetRaw(v15Welcome());')
+          rep('text=v15Load();setPadding','setPadding')
+          rep('        scroll=ScrollView(this).apply', '        v16SetRaw(v15Load())\n        scroll=ScrollView(this).apply')
+          rep('ClipData.newPlainText("IA",chat.text)','ClipData.newPlainText("IA",v16Raw)')
+          rep('        chat.append("\\n\\n"+word("you")+": "+prompt+"\\n\\n"+word("assistant")+": ")','        v16SetRaw(v16Raw+"\\n\\n"+word("you")+": "+prompt+"\\n\\n"+word("assistant")+": ")')
+          rep('chat.append(token);scroll.post','v16Raw+=token;chat.append(token);scroll.post')
+          rep('finally{saveHistory();busy=false;phase="idle";controls()}','finally{v16Render();saveHistory();busy=false;phase="idle";controls()}')
+          rep('private val bg get()=color("background","#101625")','private val bg get()=when(prefs.getString("v16_theme","app_theme")){"light"->Color.WHITE;"dark"->Color.BLACK;else->color("background","#101625")}')
+          rep('settings.isEnabled = testMode && !busy','settings.isEnabled = !busy')
+          rep('settings=v14Button(word("settings")){showSettings()}','settings=v14Button(word("settings")){v14Page("settings")}')
+          rep('        v14Actions=LinearLayout(this)', '        if(modCopy)tools.addView(v14Button(v16Label("copy_code")){v16CopyCode()},LinearLayout.LayoutParams(0,-2,1f))\n        v14Actions=LinearLayout(this)')
+          rep('for(key in listOf("home","history","premium","settings"))','for(key in listOf("home","history","tools","premium","settings"))')
+          rep('val b=v14Button(v14Label(key)){v14Page(key)};b.textSize=12f;b.maxLines=2;b.contentDescription=v14Label(key)','val label=if(key=="tools")v16Label(key) else v14Label(key);val b=v14Button(label){v14Page(key)};b.textSize=12f;b.maxLines=2;b.contentDescription=label')
+          rep('v14Label(page),26f','(if(page=="tools")v16Label("tools") else if(page=="detail")v14Label("settings") else v14Label(page)),26f')
+          a=s.index('                "settings"->{');b=s.index('\n            }',a)
+          s=s[:a]+'''                "settings"->{v16Settings(body)}
+                          "detail"->{v16Detail(body)}
+                          "tools"->{v16Tools(body)}'''+s[b:]
+          rep('val selected=key==page;', 'val selected=key==page||(key=="settings"&&page=="detail");')
+          rep('Do not claim to generate images or execute code.")','Do not claim to generate images or execute code. Use simple Markdown when useful, and fenced code blocks for code. User style preferences: "+(prefs.getString("v16_instructions","")?:"").take(600))')
+          # Include standalone native formatting code and category views.
+          rep('    private fun color(name:String,fallback:String)',UI+'    private fun color(name:String,fallback:String)')
+          p.write_text(s);(p.parent/'V16Format.kt').write_text(FORMAT)
+          lang=json.loads(os.environ.get('VISUAL_JSON','{}')).get('language','es');idx={'es':1,'en':2,'pt':3}.get(lang,1);root=ET.Element('resources')
+          for row in LABELS:ET.SubElement(root,'string',{'name':'ia_v16_'+row[0],'formatted':'false'}).text='"'+row[idx]+'"'
+          res=app/'res';ET.ElementTree(root).write(res/'values/ia_v16.xml',encoding='utf-8',xml_declaration=True)
+          icons={'personalize':'M4,6 L20,6 M4,12 L20,12 M4,18 L20,18 M8,3 L8,9 M16,9 L16,15 M10,15 L10,21','local':'M4,9 Q12,2 20,9 M7,12 Q12,7 17,12 M10,15 L14,15 M12,19 L12,20','premium':'M3,6 L7,11 L12,4 L17,11 L21,6 L19,18 L5,18 Z','general':'M12,3 L14,6 L18,6 L18,10 L21,12 L18,14 L18,18 L14,18 L12,21 L10,18 L6,18 L6,14 L3,12 L6,10 L6,6 L10,6 Z M12,9 A3,3 0 1,0 12,15 A3,3 0 1,0 12,9','storage':'M5,4 L19,4 L22,14 L22,20 L2,20 L2,14 Z M2,14 L22,14 M6,17 L8,17','limits':'M3,21 L3,3 M3,21 L21,21 M7,17 L7,11 M12,17 L12,7 M17,17 L17,4','privacy':'M12,3 L21,7 L20,15 L12,21 L4,15 L3,7 Z M8,12 L11,15 L16,9','history_data':'M4,4 L4,10 L10,10 M4,10 A8,8 0 1,1 4,15 M12,7 L12,12 L16,14','chat_tool':'M4,4 L20,4 L20,16 L10,16 L4,21 Z','code_tool':'M8,6 L2,12 L8,18 M16,6 L22,12 L16,18 M14,3 L10,21','translate_tool':'M3,5 L13,5 M8,3 L8,5 M4,8 Q8,17 13,17 M12,6 Q10,13 3,17 M13,21 L17,10 L21,21 M15,17 L19,17','tools':'M3,3 L10,3 L10,10 L3,10 Z M14,3 L21,3 L21,10 L14,10 Z M3,14 L10,14 L10,21 L3,21 Z M14,14 L21,14 L21,21 L14,21 Z'}
+          A='http://schemas.android.com/apk/res/android';ET.register_namespace('android',A);attr=lambda x:'{'+A+'}'+x
+          for k,d in icons.items():
+           r=ET.Element('vector',{attr('width'):'24dp',attr('height'):'24dp',attr('viewportWidth'):'24',attr('viewportHeight'):'24'});ET.SubElement(r,'path',{attr('pathData'):d,attr('fillColor'):'#00000000',attr('strokeColor'):'#FFFFFFFF',attr('strokeWidth'):'1.8',attr('strokeLineCap'):'round',attr('strokeLineJoin'):'round'});ET.ElementTree(r).write(res/'drawable'/('ia_v16_'+k+'.xml'),encoding='utf-8',xml_declaration=True)
+          # The existing nav icon resolver uses this prefix.
+          (res/'drawable/ia_v14_tools.xml').write_bytes((res/'drawable/ia_v16_tools.xml').read_bytes())
+          print('PASS: V16.1 formato local y configuración, sin cambios del motor ni descargas')
+          PYFORMAT16
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
