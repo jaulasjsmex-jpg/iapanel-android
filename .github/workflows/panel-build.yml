@@ -929,6 +929,60 @@ jobs:
           ET.ElementTree(root).write(app/'res/values/ia_v17.xml',encoding='utf-8',xml_declaration=True)
           print('PASS: editor local, exportacion y vista HTML estatica V17')
           PYCODE17
+      - name: Inicio seguro y diagnostico V17.5
+        working-directory: llama.cpp/examples/llama.android
+        shell: bash
+        run: |
+          python3 <<'IA_START175'
+          from pathlib import Path
+          import re,xml.etree.ElementTree as ET
+          app=Path('app/src/main'); p=app/'java/com/example/llama/MainActivity.kt'; s=p.read_text()
+          def rep(old,new):
+           global s
+           assert s.count(old)==1, 'Plantilla incompatible: '+old[:100]
+           s=s.replace(old,new,1)
+          assert 'private fun v17Open(' in s and 'MIXED_CONTENT_NEVER_ALLOW' in s
+          # The history page used an icon name instead of the actual string key.
+          rep('v14Label("new")','v14Label("new_chat")')
+          # Generate statically referenced resources, including those reached via dynamic keys.
+          for prefix,fn,xml in [('ia_local_','word','ia_local.xml'),('ia_v14_','v14Label','ia_v14.xml'),('ia_v15_','v15Label','ia_v15.xml'),('ia_v16_','v16Label','ia_v16.xml'),('ia_v17_','v17Label','ia_v17.xml')]:
+           keys=sorted(e.attrib['name'][len(prefix):] for e in ET.parse(app/'res/values'/xml).getroot() if e.tag=='string' and e.get('name','').startswith(prefix))
+           assert keys and all(re.fullmatch(r'[a-z][a-z0-9_]*',k) for k in keys)
+           missing=set(re.findall(r'\b'+fn+r'\("([a-z0-9_]+)"\)',s))-set(keys)
+           assert not missing,(fn,missing)
+           pattern=r'private fun '+fn+r'\((\w+)\s*:\s*String\)\s*:\s*String\s*=\s*getString\(resources\.getIdentifier\("'+prefix+r'"\+\1,"string",packageName\)\)'
+           m=list(re.finditer(pattern,s));assert len(m)==1,fn
+           key=m[0][1];mapping=';'.join('"'+k+'"->R.string.'+prefix+k for k in keys)
+           new='private fun '+fn+'('+key+':String):String { val res=when('+key+'){'+mapping+';else->0}; if(res!=0)return getString(res);android.util.Log.w("IAPanel", "Missing label: "+'+key+');return '+key+' }'
+           s=s[:m[0].start()]+new+s[m[0].end():]
+          # Optional icons cannot prevent opening the screen.
+          rep('val d=getDrawable(res)?.mutate();d?.setTint(tint);','val d=try{getDrawable(res)?.mutate()}catch(e:RuntimeException){android.util.Log.w("IAPanel","Optional navigation icon",e);null};d?.setTint(tint);')
+          # Avoid native loading until the user presses Prepare, even if weights were downloaded previously.
+          rep('        if(testMode && model.isFile) prepare(false)','        // V17.5: native initialization is explicitly requested by the user.')
+          # Capture Java/Kotlin UI startup failures without exposing chat contents or exception messages.
+          rep('        v17Export=savedInstanceState?.getBoolean("v17_export_pending")?:false','        try { v175Start(savedInstanceState) } catch(e:RuntimeException) {\n            android.util.Log.e("IAPanel", "UI startup failed", e)\n            v175Recovery(e)\n        }\n    }\n    private fun v175Start(savedInstanceState:Bundle?) {\n        v17Export=savedInstanceState?.getBoolean("v17_export_pending")?:false')
+          anchor='    private fun enoughMemory(): Boolean {'
+          recovery='''    private fun v175Recovery(error:RuntimeException) {
+                  val lang=resources.configuration.locales[0].language
+                  val message=when(lang){"es"->"No se pudo iniciar la interfaz. Copia este diagnóstico para reparar la aplicación.";"pt"->"Não foi possível iniciar a interface. Copie este diagnóstico.";else->"Could not start the interface. Copy this diagnostic."}
+                  val report=buildString {
+                      append("IA Panel V17.5 | Android API ").append(android.os.Build.VERSION.SDK_INT).append('\\n')
+                      var cause:Throwable?=error
+                      repeat(4) { val c=cause ?: return@repeat; append(c.javaClass.name).append('\\n'); c.stackTrace.take(8).forEach { append(it.className).append('.').append(it.methodName).append(':').append(it.lineNumber).append('\\n') };cause=c.cause }
+                  }
+                  val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(32),dp(20),dp(20)) }
+                  body.addView(TextView(this).apply { text=message;textSize=18f })
+                  body.addView(TextView(this).apply { text=report;setTextIsSelectable(true);textSize=12f })
+                  body.addView(Button(this).apply { text=when(lang){"es"->"Copiar diagnóstico";"pt"->"Copiar diagnóstico";else->"Copy diagnostic"};setOnClickListener{(getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("IA diagnostic",report))} })
+                  setContentView(ScrollView(this).apply{addView(body)})
+              }
+          '''
+          rep(anchor,recovery+anchor)
+          # JNI linker failures are recoverable; native signals cannot be caught here.
+          rep('catch(e:Exception){status.text=word(if(e.message=="space") "space_v12" else "error");ready=false;runCatching{engine?.cleanUp()}}','catch(e:LinkageError){android.util.Log.e("IAPanel","Native engine linkage failed",e);status.text=word("error")+" ("+e.javaClass.simpleName+")";ready=false;engine=null}\n              catch(e:Exception){status.text=word(if(e.message=="space") "space_v12" else "error");ready=false;runCatching{engine?.cleanUp()}}')
+          p.write_text(s)
+          print('PASS: etiquetas verificadas, inicio separado del motor y diagnóstico local')
+          IA_START175
       - name: Identificar motor nativo V17.4
         id: ia_native_key
         continue-on-error: true
