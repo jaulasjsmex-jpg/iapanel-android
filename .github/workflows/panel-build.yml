@@ -1249,19 +1249,19 @@ jobs:
             local log rc
             log=$(mktemp "$RUNNER_TEMP/ia-gradle.XXXXXX")
             trap 'rm -f -- "$log"' EXIT
-            if ./gradlew "$@" 2>&1 | tee "$log"; then return 0; else rc=${PIPESTATUS[0]}; fi
+            if ./gradlew --init-script "$RUNNER_TEMP/ia-maven-mirror-v291.gradle" "$@" 2>&1 | tee "$log"; then return 0; else rc=${PIPESTATUS[0]}; fi
             if [[ "$rc" == 0 ]]; then return 1; fi
             if grep -Eiq 'Received status code 429|429 Too Many Requests|HTTP([ /]| status )+429' "$log"; then
               echo '::warning::HTTP 429 en repositorio. Un reintento en 120 segundos.'
               sleep 120
-              ./gradlew "$@"
+              ./gradlew --init-script "$RUNNER_TEMP/ia-maven-mirror-v291.gradle" "$@"
               return
             fi
             if ! grep -Eiq 'Could not (find|resolve|get resource|GET|HEAD)|ModuleVersionNotFoundException|UnknownHostException|Connection reset|Read timed out' "$log"; then return "$rc"; fi
-            echo '::warning::Fallo de resolucion de dependencias. Pausa de 120 segundos y un reintento con refresh-dependencies.'
+            echo '::warning::Fallo de resolucion de dependencias. Pausa de 120 segundos y un reintento conservando cache.'
             sleep 120
             for url in \
-              'https://repo.maven.apache.org/maven2/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.pom' \
+              'https://maven-central.storage-download.googleapis.com/maven2/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.pom' \
               'https://dl.google.com/dl/android/maven2/com/android/tools/build/gradle/8.13.2/gradle-8.13.2.pom'; do
               status=$(curl -sS -L --max-redirs 3 --connect-timeout 10 --max-time 20 -o /dev/null -w '%{http_code}' "$url") || status=000
               echo "Diagnostico repositorio: HTTP $status $url"
@@ -1270,9 +1270,43 @@ jobs:
                 return "$rc"
               fi
             done
-            ./gradlew "$@" --refresh-dependencies
+            ./gradlew --init-script "$RUNNER_TEMP/ia-maven-mirror-v291.gradle" "$@"
           )
           IA_RETRY
+      - name: Mirror Maven Central V29.1
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/ia-maven-mirror-v291.gradle" <<'IA_MAVEN_MIRROR'
+          import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+          import org.gradle.api.artifacts.ArtifactRepositoryContainer
+          def useMirror = { repos ->
+              repos.withType(MavenArtifactRepository).all { repo ->
+                  def old = repo.url
+                  if (repo.name == ArtifactRepositoryContainer.DEFAULT_MAVEN_CENTRAL_REPO_NAME ||
+                      (old != null && old.host in ['repo.maven.apache.org','repo1.maven.org'] && old.path?.replaceAll('/+$','') == '/maven2')) {
+                      def url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+                      if (old?.toString() != url) {
+                          repo.setUrl(url)
+                          println('[IA V29.1] Maven Central -> Google Cloud mirror: ' + repo.name)
+                      }
+                  }
+              }
+          }
+          gradle.beforeSettings { settings ->
+              useMirror(settings.buildscript.repositories)
+              useMirror(settings.pluginManagement.repositories)
+          }
+          gradle.settingsEvaluated { settings ->
+              useMirror(settings.dependencyResolutionManagement.repositories)
+          }
+          gradle.beforeProject { project ->
+              useMirror(project.buildscript.repositories)
+          }
+          gradle.afterProject { project ->
+              useMirror(project.repositories)
+          }
+          IA_MAVEN_MIRROR
+          test -s "$RUNNER_TEMP/ia-maven-mirror-v291.gradle"
       - name: Identificar motor nativo V17.4
         id: ia_native_key
         continue-on-error: true
