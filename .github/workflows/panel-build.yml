@@ -1229,6 +1229,34 @@ jobs:
           ''')
           print('PASS: chat online, selector, consentimiento, interfaz y guardia Premium local preservados')
           IA_ANDROID179
+      - name: Recuperar dependencias Gradle V17.9.2
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: ia-gradle-deps-v1792-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('llama-revision.txt') }}-${{ hashFiles('.github/workflows/panel-build.yml') }}
+          restore-keys: |
+            ia-gradle-deps-v1792-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('llama-revision.txt') }}-
+      - name: Preparar cache Gradle V17.9.2
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/ia-gradle-v1792.sh" <<'IA_RETRY'
+          ia_gradle() (
+            set -Eeuo pipefail
+            local log rc
+            log=$(mktemp "$RUNNER_TEMP/ia-gradle.XXXXXX")
+            trap 'rm -f -- "$log"' EXIT
+            if ./gradlew "$@" 2>&1 | tee "$log"; then return 0; else rc=${PIPESTATUS[0]}; fi
+            if [[ "$rc" == 0 ]]; then return 1; fi
+            if ! grep -Eiq 'Received status code 429|429 Too Many Requests|HTTP([ /]| status )+429' "$log"; then return "$rc"; fi
+            echo '::warning::Maven limita las descargas (HTTP 429). Pausa de 120 segundos antes de un unico reintento.'
+            sleep 120
+            ./gradlew "$@"
+          )
+          IA_RETRY
       - name: Identificar motor nativo V17.4
         id: ia_native_key
         continue-on-error: true
@@ -1401,7 +1429,8 @@ jobs:
               echo "MOTOR REUTILIZADO: $v"
             else
               echo "MOTOR NUEVO: $v"
-              ./gradlew ":lib:assemble${v^}" --no-daemon --max-workers=2 --stacktrace --build-cache
+              source "$RUNNER_TEMP/ia-gradle-v1792.sh"
+              ia_gradle ":lib:assemble${v^}" --no-daemon --max-workers=2 --stacktrace --build-cache
               if ! python3 "$helper" extract "$v"; then
                 echo '::warning::No se pudo validar el AAR del motor. Compilacion normal.'
                 echo 'enabled=false' >> "$GITHUB_OUTPUT"
@@ -1426,7 +1455,8 @@ jobs:
             both) tasks+=(:app:assembleDebug :app:bundleRelease);;
             *) exit 1;;
           esac
-          ./gradlew "${tasks[@]}" --no-daemon --max-workers=2 --stacktrace
+          source "$RUNNER_TEMP/ia-gradle-v1792.sh"
+          ia_gradle "${tasks[@]}" --no-daemon --max-workers=2 --stacktrace
           mkdir -p "$GITHUB_WORKSPACE/resultado"
           if [[ "$FORMAT" != aab ]]; then
             APK=$(find app/build/outputs/apk/debug -name '*.apk' -type f -print -quit)
