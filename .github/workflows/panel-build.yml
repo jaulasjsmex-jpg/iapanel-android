@@ -2653,6 +2653,151 @@ jobs:
           p.write_text(s)
           print('PASS: V25 memoria local y comandos explicitos')
           IA_MEMORY25
+      - name: Estabilidad conversacional V26
+        working-directory: llama.cpp/examples/llama.android
+        shell: bash
+        run: |
+          python3 <<'IA_STABILITY26'
+          from pathlib import Path
+          p=Path('app/src/main/java/com/example/llama/MainActivity.kt')
+          s=p.read_text()
+          def rep(a,b):
+           global s
+           assert s.count(a)==1,'Plantilla incompatible: '+a[:160]
+           s=s.replace(a,b,1)
+          assert 'private fun v25Command(' in s and 'private fun v241Read(' in s
+          # A unique generation id and an uncommitted local draft protect both rendering and persistence.
+          rep('    private fun v179Ask(){',r'''    private var v26Serial=0L
+              private var v26Active=0L
+              private var v26Started=0L
+              private var v26Draft=false
+              private fun v26Begin():Long{
+                  v26Serial++;v26Active=v26Serial;v26Started=android.os.SystemClock.uptimeMillis();return v26Active
+              }
+              private fun v26Current(id:Long)=v26Active==id&&!isFinishing&&!isDestroyed
+              private fun v26End(id:Long){if(v26Active==id)v26Active=0L}
+              private fun v26BadResponse()=v178Label("Respuesta incompleta o fuera de tema. Puedes reintentar o cambiar de modelo.","Incomplete or off-topic answer. Retry or change models.","Resposta incompleta ou fora do assunto. Tente novamente ou troque o modelo.")
+              private fun v26LocalSource()=v178Label("Respuesta local","Local answer","Resposta local")+" · "+v21ModelName(profile)
+              private fun v26OnlineSource()=v178Label("Respuesta en línea","Online answer","Resposta online")
+              private fun v26ContextTurns():List<V171Turns.Turn>{
+                  val turns=v24Turns();val out=mutableListOf<V171Turns.Turn>()
+                  for(i in 1 until turns.size){
+                      val u=turns[i-1];val a=turns[i]
+                      if(u.role=="user"&&a.role=="assistant"&&u.text.isNotBlank()&&V26Guard.accept(u.text,a.text)){
+                          out.add(u);out.add(a)
+                      }
+                  }
+                  return out
+              }
+              private fun v179Ask(){''')
+          rep('        if(!modHistory)return\n        val c=v15Current()?:return;c.transcript=', '        if(!modHistory||v26Draft)return\n        val c=v15Current()?:return;c.transcript=')
+          # No hidden send on a quick second tap; explicit Stop also works online.
+          rep('if(busy){if(phase=="generation"||phase=="download")work?.cancel();return}', '''if(busy){
+                      if(phase=="download"||((phase=="generation"||phase=="online")&&android.os.SystemClock.uptimeMillis()-v26Started>=400L))work?.cancel()
+                      return
+                  }''')
+          # These expressions can occur in more than one renderer; both controls must allow online stop.
+          assert s.count('phase=="generation"||phase=="download"')>=1
+          s=s.replace('phase=="generation"||phase=="download"','phase=="generation"||phase=="online"||phase=="download"')
+          assert 'phase=="generation"->"stop"' in s
+          s=s.replace('phase=="generation"->"stop"','phase=="generation"||phase=="online"->"stop"')
+          s=s.replace('phase=="generation" -> "stop"','phase=="generation"||phase=="online" -> "stop"')
+          # One deterministic branch wins; general queries are never converted into a greeting or a translation.
+          rep('val date=V23Date.answer(prompt,locale)?:V24Route.clock(prompt,locale)', 'val date=V23Date.answer(prompt,locale)?:V24Route.clock(prompt,locale)?:V26Guard.dateAlias(prompt,locale)')
+          rep('val clarification=if(modTranslate)V24Route.clarification(prompt,locale)else null','val greeting=V26Guard.greeting(prompt,locale)\n            val clarification=if(modTranslate&&V26Guard.translation(prompt))V24Route.clarification(prompt,locale)else null')
+          rep('val math=V21Math.answer(prompt,locale)\n            val calculated=date?:clarification?:offlineSearch?:math','val math=if(date==null&&greeting==null&&clarification==null&&offlineSearch==null&&!V26Guard.translation(prompt))V21Math.answer(prompt,locale)else null\n            val calculated=date?:greeting?:clarification?:offlineSearch?:math')
+          rep('saveHistory();v171ToEnd();status.text=v179Status();controls()','''saveHistory();v171ToEnd();status.text=when{
+                              date!=null->v178Label("Calendario del dispositivo","Device calendar","Calendário do dispositivo")
+                              math!=null->v178Label("Cálculo local","Local calculation","Cálculo local")
+                              else->v178Label("Respuesta local · herramienta","Local answer · tool","Resposta local · ferramenta")
+                          };controls()''')
+          rep('v25Write(value);input.setText("");v25Toast(', 'v25Write(value);input.setText("");status.text=v178Label("Memoria local","Local memory","Memória local");v25Toast(')
+          # In automatic mode prefer a compatible balanced model that is already saved for general generation.
+          rep('v179Mode=="auto"&&profile==lite&&V24Route.advanced(prompt)&&File(noBackupFilesDir,standard.file+".gguf").isFile&&v21Fits(standard)', 'v179Mode=="auto"&&profile==lite&&(V24Route.advanced(prompt)||!V26Guard.translation(prompt))&&File(noBackupFilesDir,standard.file+".gguf").isFile&&v21Fits(standard)')
+          # Do not put rejected old answers into the reconstructed context; retain the existing user history untouched.
+          rep('V24Route.context(v24Turns(),word("you"),word("assistant"),600)','V24Route.context(v26ContextTurns(),word("you"),word("assistant"),600)')
+          rep('V24Route.context(v24Turns(),word("you"),word("assistant"),if(memory.isBlank())1800 else 1200)','V24Route.context(v26ContextTurns(),word("you"),word("assistant"),if(memory.isBlank())1800 else 1200)')
+          rep('busy=true;phase="online";controls();status.text=word("thinking")','val id=v26Begin();busy=true;phase="online";controls();status.text=v178Label("Consultando en línea…","Consulting online…","Consultando online…")')
+          rep('val result=withContext(Dispatchers.IO){V179Http.chat(effective,context,instructions,language)}','val result=withContext(Dispatchers.IO){V179Http.chat(effective,context,instructions,language)}\n                ensureActive();if(!v26Current(id))return@launch')
+          rep('if(answer.isEmpty()){status.text=v179Error("unavailable");return@launch}','if(!V26Guard.accept(effective,answer)){status.text=v26BadResponse();v25Toast(v26BadResponse());return@launch}')
+          rep('v21Count("online");v21OnlineDirty=ready;v15RestoreContext=true;saveHistory();scroll.post{scroll.fullScroll(View.FOCUS_DOWN)};status.text=v179Status()','v21Count("online");v21OnlineDirty=ready;v15RestoreContext=true;saveHistory();scroll.post{scroll.fullScroll(View.FOCUS_DOWN)};status.text=v26OnlineSource()')
+          rep('}catch(e:CancellationException){throw e}catch(e:Exception){status.text=v179Error("unavailable")}\n            finally{busy=false;phase="idle";controls()}','}catch(e:CancellationException){if(v26Current(id))status.text=word("stopped");throw e}catch(e:Exception){if(v26Current(id))status.text=v179Error("unavailable")}\n            finally{if(v26Active==id){v26End(id);busy=false;phase="idle";if(!isFinishing&&!isDestroyed)controls()}}')
+          # Give the current user request priority over unrelated older turns and memory.
+          rep('Answer the latest question directly and completely. If you do not know, say so; never invent facts. Ask a specific question if essential information is missing. Translate into the requested language.', 'Answer the latest user question directly and completely. Do not answer an earlier question instead. Use previous turns only when relevant. Do not greet again unless the latest message is a greeting. Translate only if the user asks for translation; otherwise answer as a general assistant. If you do not know, say so; never invent facts. Ask a specific question if essential information is missing.')
+          # Keep the existing native engine and context management. Commit only one completed answer.
+          rep('''        if(modHistory){v15Current()?.let{if(it.transcript==v15Welcome())it.title=prompt.replace('\\n',' ').take(80)}}
+                  input.setText("");busy=true;phase="generation";controls();status.text=word("thinking")
+                  if(v16Raw.length>20000)v16SetRaw(v16Raw.takeLast(12000))'''.replace("'\\\\n'","'\\n'"),'''        val before=v16Raw;val id=v26Begin();var completed=false
+                  v26Draft=true;input.setText("");busy=true;phase="generation";controls();status.text=v178Label("Generando respuesta local…","Generating local answer…","Gerando resposta local…")
+                  if(v16Raw.length>20000)v16SetRaw(v16Raw.takeLast(12000))''')
+          rep('withContext(Dispatchers.Main){answer.append(token);val visible=V178Visible.clean(answer.toString());','withContext(Dispatchers.Main){if(!v26Current(id))return@withContext;answer.append(token);val visible=V178Visible.clean(answer.toString());')
+          a=s.index('            }};val finalText=V178Visible.clean(answer.toString()).trim()')
+          b=s.index('\n        }\n    }\n    private fun v14Clear(){',a)
+          old=s[a:b];assert 'finally{val follow=v171NearEnd()' in old and 'saveHistory()' in old and 'v21Count("local")' in old
+          s=s[:a]+r'''            }};ensureActive();if(!v26Current(id))return@launch
+                          val finalText=V178Visible.clean(answer.toString()).trim()
+                          if(!V26Guard.accept(effective,finalText)){
+                              v21OnlineDirty=true;status.text=v26BadResponse();v25Toast(v26BadResponse())
+                          }else{
+                              v16Raw=prefix+finalText;completed=true;v26Draft=false
+                              if(modHistory){v15Current()?.let{if(it.transcript==v15Welcome())it.title=prompt.replace('\n',' ').take(80)}}
+                              v21Count("local");saveHistory();status.text=v26LocalSource()
+                          }
+                      }catch(e:CancellationException){v21OnlineDirty=true;if(v26Current(id))status.text=word("stopped");throw e}
+                      catch(e:Exception){v21OnlineDirty=true;if(v26Current(id)){status.text=v26BadResponse();v25Toast(v26BadResponse())}}
+                      finally{
+                          if(v26Active==id){
+                              val alive=!isFinishing&&!isDestroyed
+                              val follow=if(alive)v171NearEnd() else false;val position=if(alive)scroll.scrollY else 0
+                              if(!completed){v16Raw=before;v21OnlineDirty=true;v15RestoreContext=modHistory&&before!=v15Welcome();if(alive&&input.text.isBlank()){input.setText(prompt);input.setSelection(input.length())}}
+                              v26Draft=false;v26End(id);busy=false;phase="idle"
+                              if(alive){v16Render();controls();if(follow)v171ToEnd()else scroll.post{scroll.scrollTo(0,position)}}
+                          }
+                      }'''+s[b:]
+          # Repainting after hidden reasoning tokens disappear must replace the previous preview, not append stale text.
+          rep('if(v171Displayed==0||v171Displayed>v171StreamText.length){target.text=v171StreamText.toString();v171Displayed=v171StreamText.length}', 'if(v171Displayed==0||v171Displayed>v171StreamText.length||!v171StreamText.toString().startsWith(target.text.toString())){target.text=v171StreamText.toString();v171Displayed=v171StreamText.length}')
+          p.write_text(s)
+          (p.parent/'V26Guard.kt').write_text(r'''package com.example.llama
+          import java.text.Normalizer
+          import java.util.Calendar
+          import java.util.Locale
+          internal object V26Guard {
+              private fun norm(raw:String):String=Normalizer.normalize(raw.trim().lowercase(Locale.ROOT),Normalizer.Form.NFD).replace(Regex("\\p{M}+"),"").replace(Regex("[^\\p{L}\\p{N}]+")," ").trim().replace(Regex("\\s+")," ")
+              private fun label(lang:String,es:String,en:String,pt:String)=when(lang){"es"->es;"pt"->pt;else->en}
+              private val greetings=setOf("hola","holaa","buenos dias","buenas tardes","buenas noches","buenas","hola que tal","hola como estas","hi","hello","hey","good morning","good afternoon","good evening","hi how are you","hello how are you","oi","ola","bom dia","boa tarde","boa noite","ola tudo bem")
+              fun greeting(q:String,lang:String):String?{
+                  if(norm(q) in greetings)return label(lang,"¡Hola! ¿En qué te puedo ayudar?","Hello! How can I help you?","Olá! Como posso ajudar?")
+                  if(q.trim().matches(Regex("[¿?\\s]{2,}"))&&q.contains('?'))return label(lang,"¿Qué parte quieres que aclare?","What would you like me to clarify?","O que você quer que eu esclareça?")
+                  return null
+              }
+              fun translation(q:String):Boolean=Regex("^(traduce|traducir|traduceme|traduccion|translate|translation|traduza|traduzir|traducao|como se dice|how do you say|como se diz)( |$)").containsMatchIn(norm(q))
+              fun dateAlias(q:String,lang:String,now:Calendar=Calendar.getInstance()):String?{
+                  val n=norm(q)
+                  val canonical=when(n){
+                      "que dia sera manana","que dia va a ser manana","manana que dia sera","que fecha tendremos manana","a que fecha estamos manana","what date is tomorrow","qual e a data de amanha"->"que dia es manana"
+                      "que fecha tenemos hoy","a que fecha estamos","en que dia estamos","hoy que fecha es","que fecha tenemos","what date is today","qual a data de hoje"->"que dia es hoy"
+                      "que dia era ayer","ayer que fecha fue","what date was yesterday","qual foi a data de ontem"->"que dia fue ayer"
+                      else->null
+                  }
+                  if(canonical!=null)return V23Date.answer(canonical,lang,now)
+                  if(n in setOf("cuando es navidad","que fecha es navidad","en que fecha es navidad","que dia se celebra navidad","when is christmas","what date is christmas","quando e o natal","qual a data do natal"))return label(lang,"La Navidad se celebra el 25 de diciembre.","Christmas is celebrated on December 25.","O Natal é celebrado em 25 de dezembro.")
+                  return null
+              }
+              fun accept(prompt:String,answer:String):Boolean{
+                  val a=answer.trim();val n=norm(a);val q=norm(prompt)
+                  if(a.isBlank())return false
+                  if(a.length<160&&(a.endsWith("...")||a.endsWith("…")))return false
+                  if(!translation(prompt)&&(n.startsWith("hola quieres un mensaje o traduccion")||n.startsWith("hello would you like a message or translation")||n.startsWith("ola voce quer uma mensagem ou traducao")))return false
+                  if(!translation(prompt)&&q !in greetings){
+                      if(n in greetings||n in setOf("hola en que te puedo ayudar","hola en que te ayudo","hello how can i help you","ola como posso ajudar"))return false
+                  }
+                  if(n.startsWith("no pude generar una respuesta")||n.startsWith("i could not generate an answer")||n.startsWith("nao consegui gerar uma resposta"))return false
+                  return true
+              }
+          }
+          ''')
+          print('PASS: V26 estabilidad, rutas locales, borrador transaccional y contexto')
+          IA_STABILITY26
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
