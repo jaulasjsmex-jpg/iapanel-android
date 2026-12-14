@@ -1135,6 +1135,100 @@ jobs:
           ''')
           print('PASS: inicio, tarjetas, historial, barra compacta y filtro de etiquetas. V17.6 preservada')
           IA_UI178
+      - name: Chat hibrido V17.9
+        working-directory: llama.cpp/examples/llama.android
+        shell: bash
+        run: |
+          python3 <<'IA_ANDROID179'
+          from pathlib import Path
+          p=Path('app/src/main/java/com/example/llama/MainActivity.kt');s=p.read_text()
+          def rep(a,b):
+           global s
+           assert s.count(a)==1,'Unexpected block: '+a[:100]
+           s=s.replace(a,b,1)
+          assert 'IA Panel V17.8 | Android API ' in s
+          rep('    private fun ask(){','''    private var v179PendingLocal=false
+              private val v179Mode get() = prefs.getString("v179_mode","auto")?.takeIf{it in listOf("auto","online","local")&&(it!="local"||testMode)} ?: "auto"
+              private fun v179CanLocal()=testMode&&ready&&v179Mode!="online"
+              private fun v179Status():String=when{v179CanLocal()->v178Label("IA local lista","Offline AI ready","IA offline pronta");v179Mode=="local"->word(if(testMode)"initial" else "release");else->v178Label("IA en línea · sin descarga","Online AI · no download","IA online · sem download")}
+              private fun v179Select(){
+                  if(busy)return
+                  val keys=if(testMode)listOf("auto","online","local") else listOf("auto","online")
+                  val labels=keys.map{when(it){"auto"->v178Label("Automático (prioriza IA descargada)","Automatic (prefer downloaded AI)","Automático (prioriza IA baixada)");"online"->v178Label("IA en línea","Online AI","IA online");else->v178Label("IA sin Internet (Premium de prueba)","Offline AI (Premium trial)","IA offline (Premium de teste)")}}
+                  AlertDialog.Builder(this).setTitle(v178Label("Modo de IA","AI mode","Modo de IA")).setSingleChoiceItems(labels.toTypedArray(),keys.indexOf(v179Mode)){d,i->prefs.edit().putString("v179_mode",keys[i]).apply();d.dismiss();status.text=v179Status();controls();if(keys[i]=="local"&&!ready)prepare(false)}.setNegativeButton(android.R.string.cancel,null).show()
+              }
+              private fun v179Error(code:String)=when(code){"quota"->v178Label("Cupo gratuito del servidor agotado por hoy. Usa IA local o vuelve mañana.","The server's free daily quota is exhausted. Use offline AI or try tomorrow.","Cota gratuita diária esgotada. Use IA offline ou tente amanhã.");"busy"->v178Label("Servidor ocupado. Intenta de nuevo en unos segundos.","Server busy. Try again in a few seconds.","Servidor ocupado. Tente novamente em alguns segundos.");"disabled"->v178Label("IA en línea pausada.","Online AI paused.","IA online pausada.");else->v178Label("No se pudo conectar con la IA en línea. Revisa Internet o utiliza IA local.","Could not connect to online AI. Check Internet or use offline AI.","Não foi possível conectar à IA online. Verifique a internet ou use IA offline.")}
+              private fun v179Ask(){
+                  val prompt=input.text.toString().trim();if(busy||prompt.isEmpty())return
+                  if(prompt.length>1000){status.text=v178Label("IA en línea: hasta 1000 caracteres por pregunta.","Online AI: up to 1000 characters per question.","IA online: até 1000 caracteres por pergunta.");return}
+                  if(!prefs.getBoolean("v179_consent",false)){
+                      AlertDialog.Builder(this).setTitle(v178Label("Usar IA en línea","Use online AI","Usar IA online")).setMessage(v178Label("Tu pregunta, instrucciones y un fragmento reciente del chat se enviarán por HTTPS a nuestro servidor para responder. No incluyas datos sensibles. Puedes elegir IA sin Internet para mantener las consultas en tu dispositivo.","Your question, instructions and a recent chat excerpt will be sent over HTTPS to our server to answer. Avoid sensitive data. Choose offline AI to keep requests on your device.","Sua pergunta, instruções e um trecho recente da conversa serão enviados por HTTPS ao nosso servidor. Evite dados sensíveis. Use IA offline para manter as consultas no aparelho.")).setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok){_,_->if(prefs.edit().putBoolean("v179_consent",true).commit())v179Ask()}.show();return
+                  }
+                  val context=if(v16Raw==v15Welcome())"" else v16Raw.takeLast(600)
+                  val language=v178Label("es","en","pt")
+                  val instructions=(prefs.getString("v16_instructions","")?:"").take(300)
+                  busy=true;phase="online";controls();status.text=word("thinking")
+                  work=lifecycleScope.launch {
+                      try {
+                          val result=withContext(Dispatchers.IO){V179Http.chat(prompt,context,instructions,language)}
+                          if(result.first==200){val answer=V178Visible.clean(result.second).trim();if(answer.isEmpty()){status.text=v179Error("unavailable");return@launch};if(modHistory){v15Current()?.let{if(it.transcript==v15Welcome())it.title=prompt.replace('\\n',' ').take(80)}};input.setText("");if(v16Raw.length>20000)v16SetRaw(v16Raw.takeLast(12000));v16SetRaw(v16Raw+"\\n\\n"+word("you")+": "+prompt+"\\n\\n"+word("assistant")+": "+answer);saveHistory();scroll.post{scroll.fullScroll(View.FOCUS_DOWN)};status.text=v179Status()}
+                          else status.text=v179Error(result.second)
+                      }catch(e:CancellationException){throw e}catch(e:Exception){status.text=v179Error("unavailable")}
+                      finally{busy=false;phase="idle";controls()}
+                  }
+              }
+              private fun v179Send(){if(busy){if(phase=="generation"||phase=="download")work?.cancel();return};if(v179CanLocal())ask() else if(v179Mode=="local"){if(testMode)prepare(false)else v179Select()}else if(v179Mode=="auto"&&testMode&&model.isFile){v179PendingLocal=true;prepare(false);if(!busy)v179PendingLocal=false}else v179Ask()}
+              private fun ask(){''')
+          rep('send.isEnabled = testMode && (!busy || phase=="generation" || phase=="download")','send.isEnabled = !busy || phase=="generation" || phase=="download"')
+          rep('input.isEnabled = testMode && ready && !busy','input.isEnabled = !busy && (v179Mode!="local" || v179CanLocal())')
+          rep('if(::v14New.isInitialized)v14New.isEnabled=testMode&&!busy','if(::v14New.isInitialized)v14New.isEnabled=!busy')
+          rep('val label=word(when { phase=="generation" -> "stop"; phase=="download" -> "pause"; ready -> "send"; else -> "prepare" })','val canSend=v179CanLocal()||v179Mode!="local";val label=word(when { phase=="generation" -> "stop"; phase=="download" -> "pause"; canSend -> "send"; else -> "prepare" })')
+          rep('ready->"↑";else->label','canSend->"↑";else->label')
+          rep('if(ready||phase=="generation"||phase=="download")dp(48)','if(canSend||phase=="generation"||phase=="download")dp(48)')
+          rep('if(busy){if(phase=="generation"||phase=="download")work?.cancel()}else if(ready)ask()else prepare(false)','v179Send()')
+          rep('status.text=word(if(testMode) "initial" else "release");controls();root.requestApplyInsets()','status.text=v179Status();status.setOnClickListener{v179Select()};controls();root.requestApplyInsets()')
+          rep('val labels=mutableListOf(v16Label("local"));val actions=mutableListOf<()->Unit>({showSettings()})','val labels=mutableListOf(v178Label("Modo de IA","AI mode","Modo de IA"),v16Label("local"));val actions=mutableListOf<()->Unit>({v179Select()},{showSettings()})')
+          rep('if(!ready&&testMode)prepare(false)else v16Open("local")','if(testMode){prefs.edit().putString("v179_mode","local").apply();controls();if(!ready)prepare(false)else status.text=v179Status()}else v16Open("local")')
+          rep('private fun v178Translate(){if(!busy){v14Page("home");if(testMode){if(!ready){prepare(false);return};input.setText(v16Label("translate_prompt"));input.setSelection(input.length());input.requestFocus()}}}','private fun v178Translate(){if(!busy){v14Page("home");if(v179Mode=="local"&&!ready){prepare(false);return};input.setText(v16Label("translate_prompt"));input.setSelection(input.length());input.requestFocus()}}')
+          s=s.replace('modTranslate&&testMode','modTranslate').replace('if(testMode){input.setText(v16Label("translate_prompt"));input.setSelection(input.length());input.requestFocus()}','v178Translate()')
+          # New chat and clearing are not paid features. Preserve the actual local Premium guard in prepare/ask.
+          assert s.count('if(!testMode||busy)return')==2
+          s=s.replace('if(!testMode||busy)return','if(busy)return')
+          rep('if(testMode)body.addView(v14Button(v17Label("ai"),true)','body.addView(v14Button(v17Label("ai"),true)')
+          rep('if(!ready){v17Toast("prepare");return@setItems}','if(v179Mode=="local"&&!ready){v17Toast("prepare");return@setItems}')
+          rep('body.addView(v14CardLabel(v16Label("privacy_text")))','''body.addView(v14CardLabel(v16Label("privacy_text")))
+                          body.addView(v14CardLabel(v178Label("En línea se envía la pregunta, instrucciones y contexto reciente al servidor. El modo local no los envía.","Online mode sends the question, instructions and recent context to the server. Offline mode does not.","O modo online envia a pergunta, instruções e contexto recente ao servidor. O modo offline não envia.")))
+                          body.addView(v14Button(v178Label("Revocar permiso de IA en línea","Revoke online AI consent","Revogar consentimento de IA online")){prefs.edit().remove("v179_consent").apply();Toast.makeText(this,v16Label("saved"),Toast.LENGTH_SHORT).show()})''')
+          rep('"limits"->{body.addView(v14CardLabel(v16Label("limits_text")));','"limits"->{body.addView(v14CardLabel(v178Label("En línea: hasta 1000 caracteres y cupo compartido de 60 consultas al día. Las respuestas son breves.","Online: up to 1000 characters and a shared quota of 60 requests per day. Short replies.","Online: até 1000 caracteres e cota compartilhada de 60 consultas por dia. Respostas breves.")));body.addView(v14CardLabel(v16Label("limits_text")));')
+          rep('val card=v16Section(body,v16Label("appearance"))','body.addView(v14Button(v178Label("Modo de IA","AI mode","Modo de IA")){v179Select()});val card=v16Section(body,v16Label("appearance"))')
+          rep('.remove("v17_language").commit()', '.remove("v17_language").remove("v179_consent").commit()')
+          rep('finally {busy=false;phase="idle";controls()}', 'finally {busy=false;phase="idle";controls();val resume=v179PendingLocal;v179PendingLocal=false;if(resume&&v179CanLocal()&&!isFinishing&&!isDestroyed)ask()}')
+          rep('IA Panel V17.8 | Android API ','IA Panel V17.9 | Android API ')
+          # Native local guards are never relaxed; an online-only release cannot prepare a model.
+          assert 'if(!testMode||busy||ready)return' in s and 'if(!testMode||!ready||busy||prompt.isEmpty())return' in s
+          p.write_text(s)
+          (p.parent/'V179Http.kt').write_text('''package com.example.llama
+          import org.json.JSONObject
+          import java.net.URL
+          import javax.net.ssl.HttpsURLConnection
+          internal object V179Http {
+              fun chat(prompt:String,context:String,instructions:String,language:String):Pair<Int,String>{
+                  val bytes=JSONObject().put("prompt",prompt).put("context",context).put("instructions",instructions).put("language",language).toString().toByteArray(Charsets.UTF_8)
+                  if(bytes.size>8192)return 400 to "invalid"
+                  val conn=URL("https://iapanel.duckdns.org/api/ai/online-v1").openConnection() as HttpsURLConnection
+                  try{
+                      conn.requestMethod="POST";conn.instanceFollowRedirects=false;conn.connectTimeout=15000;conn.readTimeout=115000;conn.doOutput=true
+                      conn.setRequestProperty("Content-Type","application/json; charset=utf-8");conn.setRequestProperty("Accept","application/json");conn.setFixedLengthStreamingMode(bytes.size)
+                      conn.outputStream.use{it.write(bytes)}
+                      val status=conn.responseCode;val stream=if(status==200)conn.inputStream else conn.errorStream
+                      val raw=stream?.use{val out=java.io.ByteArrayOutputStream();val b=ByteArray(4096);while(true){val n=it.read(b);if(n<0)break;if(out.size()+n>65536)throw java.io.IOException("response too large");out.write(b,0,n)};out.toString("UTF-8")}?:"{}"
+                      val data=JSONObject(raw);return status to data.optString(if(status==200)"answer" else "error","unavailable")
+                  }finally{conn.disconnect()}
+              }
+          }
+          ''')
+          print('PASS: chat online, selector, consentimiento, interfaz y guardia Premium local preservados')
+          IA_ANDROID179
       - name: Identificar motor nativo V17.4
         id: ia_native_key
         continue-on-error: true
