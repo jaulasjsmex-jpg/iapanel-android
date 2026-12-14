@@ -929,6 +929,188 @@ jobs:
           ET.ElementTree(root).write(app/'res/values/ia_v17.xml',encoding='utf-8',xml_declaration=True)
           print('PASS: editor local, exportacion y vista HTML estatica V17')
           PYCODE17
+      - name: Identificar motor nativo V17.4
+        id: ia_native_key
+        continue-on-error: true
+        if: github.ref == 'refs/heads/main'
+        working-directory: llama.cpp/examples/llama.android
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cat > "$RUNNER_TEMP/ia-native-v174.py" <<'IA_NATIVE_PY'
+          import hashlib,json,re,sys,zipfile,shutil,os
+          from pathlib import Path
+
+          ROOT=Path.cwd(); LIB=ROOT/'lib'; CACHE=Path(os.environ.get('IA_NATIVE_CACHE',str(Path(os.environ.get('RUNNER_TEMP','/tmp'))/'ia-native-v174')))
+
+          def sha(p):
+           h=hashlib.sha256()
+           with p.open('rb') as f:
+            for b in iter(lambda:f.read(1024*1024),b''):h.update(b)
+           return h.hexdigest()
+          def arm(p):
+           with p.open('rb') as f: h=f.read(64)
+           return len(h)==64 and h[:6]==b'\x7fELF\x02\x01' and int.from_bytes(h[18:20],'little')==183
+
+          def valid(v):
+           try:
+            d=CACHE/v; manifest=json.loads((d/'manifest.json').read_text()); libs=d/'jni'/'arm64-v8a'
+            assert isinstance(manifest,dict) and 1<=len(manifest)<=100
+            assert set(manifest)=={p.name for p in libs.iterdir()}
+            assert 'libai-chat.so' in manifest and any('llama' in n for n in manifest) and any('ggml' in n for n in manifest)
+            for n,hashv in manifest.items():
+             assert re.fullmatch(r'lib[A-Za-z0-9_.+\-]+\.so',n)
+             p=libs/n; assert p.is_file() and not p.is_symlink() and arm(p) and sha(p)==hashv
+            assert not any(p.is_symlink() for p in d.rglob('*'))
+            return True
+           except (OSError,ValueError,AssertionError,TypeError):return False
+
+          def extract(v):
+           aars=list((LIB/'build/outputs/aar').glob('*-'+v+'.aar'));assert len(aars)==1, 'AAR de motor no encontrado o ambiguo'
+           d=CACHE/v
+           if d.exists():shutil.rmtree(d)
+           dest=d/'jni'/'arm64-v8a';dest.mkdir(parents=True)
+           manifest={}
+           with zipfile.ZipFile(aars[0]) as z:
+            for info in z.infolist():
+             if not info.filename.startswith('jni/') or not info.filename.endswith('.so'):continue
+             m=re.fullmatch(r'jni/arm64-v8a/(lib[A-Za-z0-9_.+\-]+\.so)',info.filename)
+             assert m, 'ABI inesperada en AAR'
+             n=m[1];assert n not in manifest and 0<info.file_size<=256*1024**2
+             with z.open(info) as src,(dest/n).open('wb') as out:shutil.copyfileobj(src,out)
+             manifest[n]=sha(dest/n)
+           (d/'manifest.json').write_text(json.dumps(manifest,sort_keys=True))
+           assert valid(v),'Bibliotecas nativas incompletas o inválidas'
+           assert sum(p.stat().st_size for p in d.rglob('*') if p.is_file())<=512*1024**2,'Motor supera límite de caché'
+           print('Motor guardado:',v,len(manifest),'bibliotecas')
+
+          def patch(text,variants):
+           # Accept only the two familiar blocks, refusing unfamiliar nested structures/comments.
+           pattern=r'(?m)^([ \t]*)externalNativeBuild[ \t]*\{\s*\n(?:[^\n]*\n)*?\1\}[ \t]*\n'
+           blocks=list(re.finditer(pattern,text));assert len(blocks)==2,'Configuración CMake no reconocida'
+           for b in blocks:
+            assert b[0].count('{')==b[0].count('}') and 'cmake {' in b[0]
+           assert re.search(r'abiFilters\s*\+=\s*listOf\(\s*"arm64-v8a"\s*\)',text), 'ABI no compatible'
+           assert any('path(' in b[0] for b in blocks) and any('arguments' in b[0] for b in blocks)
+           s=re.sub(pattern,'',text);assert 'externalNativeBuild' not in s
+           assert s.count('android {')==1 and 'jniLibs.srcDir' not in s and 'sourceSets {' not in s
+           lines='\n'.join('        getByName("'+v+'").jniLibs.srcDir("ia-prebuilt/'+v+'")' for v in variants)
+           return s.replace('android {','android {\n    sourceSets {\n'+lines+'\n    }',1)
+
+          def stage(variants):
+           assert all(valid(v) for v in variants)
+           p=LIB/'build.gradle.kts';original=p.read_text();new=patch(original,variants)
+           target=LIB/'ia-prebuilt';assert not target.exists()
+           assert not list((LIB/'src').glob('*/jniLibs/**/*.so'))
+           for v in variants:shutil.copytree(CACHE/v/'jni',target/v)
+           # Remove build products of :lib, not app or the cached native files.
+           for d in (LIB/'build',LIB/'.cxx'):
+            if d.exists():shutil.rmtree(d)
+           p.write_text(new)
+           print('Motor precompilado activo:',','.join(variants))
+
+          def verify(v,artifact):
+           assert valid(v)
+           manifest=json.loads((CACHE/v/'manifest.json').read_text())
+           prefix='lib/arm64-v8a/' if v=='debug' else 'base/lib/arm64-v8a/'
+           with zipfile.ZipFile(artifact) as z:
+            names=set(z.namelist())
+            for n in manifest:
+             assert prefix+n in names,'Falta biblioteca en aplicación: '+n
+             with z.open(prefix+n) as f:h=f.read(64)
+             assert h[:6]==b'\x7fELF\x02\x01' and int.from_bytes(h[18:20],'little')==183
+           print('PASS: motor ARM64 incluido en',v)
+
+          if __name__=='__main__':
+           cmd=sys.argv[1];args=sys.argv[2:]
+           if cmd=='check':
+            patch((LIB/'build.gradle.kts').read_text(),args)
+            assert not (LIB/'ia-prebuilt').exists() and not list((LIB/'src').glob('*/jniLibs/**/*.so'))
+           if cmd=='valid':sys.exit(0 if valid(args[0]) else 1)
+           if cmd=='extract':extract(args[0])
+           if cmd=='stage':stage(args)
+           if cmd=='verify':verify(*args)
+          IA_NATIVE_PY
+          python3 - <<'PYKEY'
+          import hashlib,os,subprocess,re
+          from pathlib import Path
+          rev=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+          assert re.fullmatch('[a-f0-9]{40}',rev)
+          top=Path(subprocess.check_output(['git','rev-parse','--show-toplevel'],text=True).strip())
+          assert top.resolve()==(Path(os.environ['GITHUB_WORKSPACE'])/'llama.cpp').resolve(), 'No es el checkout del motor'
+          pin=(Path(os.environ['GITHUB_WORKSPACE'])/'llama-revision.txt').read_text().strip()
+          assert pin==rev, 'Revision del motor no coincide con el pin'
+          changes=subprocess.check_output(['git','-C',str(top),'diff','--name-only','HEAD'],text=True).splitlines()
+          assert all(x.startswith('examples/llama.android/app/') or x=='examples/llama.android/lib/build.gradle.kts' for x in changes), 'Cambios nativos externos no previstos'
+          cfg=Path('lib/build.gradle.kts').read_text()
+          assert re.search(r'ndkVersion\s*=\s*"[0-9.]+"',cfg), 'NDK no fijado'
+          assert re.search(r'version\s*=\s*"[0-9.]+"',cfg), 'CMake no fijado'
+          h=hashlib.sha256()
+          # Key is independent of package, name, colors, and modules of the app.
+          paths=[Path('lib/build.gradle.kts'),Path('build.gradle.kts'),Path('settings.gradle.kts'),Path('gradle.properties'),Path('gradle/wrapper/gradle-wrapper.properties'),Path('gradle/libs.versions.toml'),Path(os.environ['RUNNER_TEMP'])/'ia-native-v174.py']
+          for p in paths:
+              if p.is_file():h.update(p.name.encode()+b'\0'+p.read_bytes()+b'\0')
+          for p in sorted(Path('lib/src').rglob('*')):
+              if p.is_file():h.update(str(p).encode()+b'\0'+p.read_bytes()+b'\0')
+          # All other llama.cpp sources must remain at the checked-out revision.
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out:out.write('key='+rev+'-'+h.hexdigest()+'\n')
+          print('Motor:',rev,'config:',h.hexdigest())
+          PYKEY
+      - name: Recuperar motor APK ARM64
+        id: ia_native_debug
+        if: github.ref == 'refs/heads/main' && steps.ia_native_key.outputs.key != '' && inputs.format != 'aab'
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/ia-native-v174/debug
+          key: ia-native-v174-${{ runner.os }}-${{ runner.arch }}-${{ steps.ia_native_key.outputs.key }}-debug
+      - name: Recuperar motor AAB ARM64
+        id: ia_native_release
+        if: github.ref == 'refs/heads/main' && steps.ia_native_key.outputs.key != '' && inputs.format != 'apk'
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/ia-native-v174/release
+          key: ia-native-v174-${{ runner.os }}-${{ runner.arch }}-${{ steps.ia_native_key.outputs.key }}-release
+      - name: Preparar motor precompilado V17.4
+        id: ia_native_prepare
+        if: github.ref == 'refs/heads/main' && steps.ia_native_key.outputs.key != ''
+        working-directory: llama.cpp/examples/llama.android
+        env:
+          FORMAT: ${{ inputs.format }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          helper="$RUNNER_TEMP/ia-native-v174.py"
+          chmod +x gradlew
+          variants=()
+          case "$FORMAT" in
+            apk) variants=(debug);;
+            aab) variants=(release);;
+            both) variants=(debug release);;
+            *) exit 1;;
+          esac
+          # If the pinned upstream structure changes, use the original build, rather than guessing.
+          if ! python3 "$helper" check "${variants[@]}"; then
+            echo '::warning::Configuracion nativa no compatible con reutilizacion. Compilacion normal.'
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for v in "${variants[@]}"; do
+            if python3 "$helper" valid "$v"; then
+              echo "MOTOR REUTILIZADO: $v"
+            else
+              echo "MOTOR NUEVO: $v"
+              ./gradlew ":lib:assemble${v^}" --no-daemon --max-workers=2 --stacktrace --build-cache
+              if ! python3 "$helper" extract "$v"; then
+                echo '::warning::No se pudo validar el AAR del motor. Compilacion normal.'
+                echo 'enabled=false' >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
+          done
+          python3 "$helper" stage "${variants[@]}"
+          echo 'enabled=true' >> "$GITHUB_OUTPUT"
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
@@ -958,6 +1140,31 @@ jobs:
             unzip -tq "$AAB"
             cp "$AAB" "$GITHUB_WORKSPACE/resultado/app.aab"
           fi
+      - name: Verificar motor incluido en APK y AAB V17.4
+        if: steps.ia_native_prepare.outputs.enabled == 'true'
+        working-directory: llama.cpp/examples/llama.android
+        env:
+          FORMAT: ${{ inputs.format }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          helper="$RUNNER_TEMP/ia-native-v174.py"
+          if [[ "$FORMAT" != aab ]]; then python3 "$helper" verify debug "$GITHUB_WORKSPACE/resultado/app.apk"; fi
+          if [[ "$FORMAT" != apk ]]; then python3 "$helper" verify release "$GITHUB_WORKSPACE/resultado/app.aab"; fi
+      - name: Guardar motor APK para futuras apps
+        if: steps.ia_native_prepare.outputs.enabled == 'true' && inputs.format != 'aab' && steps.ia_native_debug.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/ia-native-v174/debug
+          key: ia-native-v174-${{ runner.os }}-${{ runner.arch }}-${{ steps.ia_native_key.outputs.key }}-debug
+      - name: Guardar motor AAB para futuras apps
+        if: steps.ia_native_prepare.outputs.enabled == 'true' && inputs.format != 'apk' && steps.ia_native_release.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/ia-native-v174/release
+          key: ia-native-v174-${{ runner.os }}-${{ runner.arch }}-${{ steps.ia_native_key.outputs.key }}-release
       - name: Guardar APK
         if: inputs.format != 'aab'
         uses: actions/upload-artifact@v4
