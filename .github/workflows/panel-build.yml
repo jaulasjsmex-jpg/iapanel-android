@@ -983,6 +983,39 @@ jobs:
           p.write_text(s)
           print('PASS: etiquetas verificadas, inicio separado del motor y diagnóstico local')
           IA_START175
+      - name: Corregir arranque Android V17.6
+        working-directory: llama.cpp/examples/llama.android
+        shell: bash
+        run: |
+          python3 <<'IA_START176'
+          from pathlib import Path
+          import re
+          p=Path('app/src/main/java/com/example/llama/MainActivity.kt')
+          s=p.read_text()
+          assert 'private fun v175Start(' in s and 'private fun v175Recovery(' in s
+          old='        window.insetsController?.setSystemBarsAppearance(if(fg==Color.BLACK) android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS else 0,android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)'
+          assert s.count(old)==1, 'No se encontro la llamada temprana exacta'
+          s=s.replace(old,'        // V17.6: el controlador solo se consulta con la vista adjunta.',1)
+          anchor='        root.addView(v14Nav);setContentView(root);v14Page("home")'
+          assert s.count(anchor)==1
+          new='''        root.addView(v14Nav);setContentView(root);v14Page("home")
+                  root.post {
+                      if(root.isAttachedToWindow && android.os.Build.VERSION.SDK_INT >= 30) {
+                          try {
+                              val mask=android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                              root.windowInsetsController?.setSystemBarsAppearance(if(fg==Color.BLACK) mask else 0,mask)
+                          } catch(e:RuntimeException) {
+                              android.util.Log.w("IAPanel","Optional system bars appearance unavailable",e)
+                          }
+                      }
+                  }'''
+          s=s.replace(anchor,new,1)
+          assert s.count('IA Panel V17.5 | Android API ')==1
+          s=s.replace('IA Panel V17.5 | Android API ','IA Panel V17.6 | Android API ',1)
+          assert 'window.insetsController' not in s and s.count('root.windowInsetsController')==1
+          p.write_text(s)
+          print('PASS: controlador diferido a vista adjunta; diagnostico V17.6')
+          IA_START176
       - name: Identificar motor nativo V17.4
         id: ia_native_key
         continue-on-error: true
