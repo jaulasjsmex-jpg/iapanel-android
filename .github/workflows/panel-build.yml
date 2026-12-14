@@ -2403,6 +2403,58 @@ jobs:
           ''')
           print('PASS: V23 calendario local, modelos persistentes, copia/restauracion y prompt local')
           IA_QUALITY23
+      - name: Inteligencia adaptativa V24
+        working-directory: llama.cpp/examples/llama.android
+        shell: bash
+        run: |
+          python3 <<'IA_ADAPTIVE24'
+          ROUTE='package com.example.llama\nimport java.text.Normalizer\nimport java.text.SimpleDateFormat\nimport java.util.Calendar\nimport java.util.Locale\ninternal object V24Route {\n    private fun norm(s:String)=Normalizer.normalize(s.trim().lowercase(Locale.ROOT),Normalizer.Form.NFD).replace(Regex("\\\\p{M}+"),"").trim(\'¿\',\'?\',\'¡\',\'!\',\'.\', \' \').replace(Regex("\\\\s+")," ")\n    private fun label(lang:String,es:String,en:String,pt:String)=when(lang){"es"->es;"pt"->pt;else->en}\n    fun search(q:String)=Regex("^(?:buscar(?:\\\\s+informaci[oó]n)?|b[uú]squeda(?:\\\\s+de\\\\s+informaci[oó]n)?|search|pesquisar|buscar\\\\s+informa[çc][ãa]o)\\\\s*:",RegexOption.IGNORE_CASE).containsMatchIn(q.trim())\n    fun advanced(q:String)=Regex("^(?:razona|razonamiento avanzado|analiza en profundidad|programa|escribe codigo|debug|reason|reason deeply|write code|analyze in depth|raciocine|analise em profundidade|escreva codigo)(?:\\\\s|:|$)").containsMatchIn(norm(q))\n    fun clock(q:String,lang:String,now:Calendar=Calendar.getInstance()):String?{\n        if(norm(q) !in setOf("que hora es","que hora es ahora","hora actual","what time is it","what time is it now","current time","que horas sao","que horas sao agora","hora atual"))return null\n        val fmt=SimpleDateFormat(if(lang=="en")"h:mm a" else "HH:mm",if(lang=="en")Locale.US else Locale.ROOT);fmt.timeZone=now.timeZone\n        return label(lang,"Son las ","It is ","Agora são ")+fmt.format(now.time)+" ("+now.timeZone.id+")."\n    }\n    private val targets=mapOf("ingles" to "English","english" to "English","espanol" to "Spanish","spanish" to "Spanish","portugues" to "Portuguese","portuguese" to "Portuguese","frances" to "French","french" to "French","deutsch" to "German","aleman" to "German","german" to "German","italiano" to "Italian","italian" to "Italian","中文" to "Chinese","chino" to "Chinese","chinese" to "Chinese","日本語" to "Japanese","japones" to "Japanese","japanese" to "Japanese")\n    private fun target(q:String)=targets[norm(q).replace(Regex("^(?:al|a|en|to|into|para|em|in)\\\\s+"),"")]\n    private fun unspecified(q:String):String?{\n        val m=Regex("^(?:traduce(?:\\\\s+este\\\\s+texto)?|traducir|translate(?:\\\\s+this\\\\s+text)?|traduza(?:\\\\s+este\\\\s+texto)?|traduzir)\\\\s*:\\\\s*(.+)$",setOf(RegexOption.IGNORE_CASE,RegexOption.DOT_MATCHES_ALL)).matchEntire(q.trim())?:return null\n        return m.groupValues[1].trim().takeIf{it.isNotEmpty()}\n    }\n    fun clarification(q:String,lang:String):String?=if(unspecified(q)!=null)label(lang,"¿A qué idioma quieres que lo traduzca?","Which language should I translate it into?","Para qual idioma devo traduzir?") else null\n    fun effective(q:String,turns:List<V171Turns.Turn>,lang:String):String{\n        val dest=target(q)?:return q\n        val prev=turns.takeLast(2);if(prev.size!=2||prev[0].role!="user"||prev[1].role!="assistant")return q\n        val text=unspecified(prev[0].text)?:return q\n        if(prev[1].text.trim()!=clarification(prev[0].text,lang))return q\n        return label(lang,"Traduce al idioma ","Translate into ","Traduza para o idioma ")+dest+":\\n"+text\n    }\n    fun context(turns:List<V171Turns.Turn>,you:String,assistant:String,budget:Int):String{\n        if(budget<80)return ""\n        val pairs=mutableListOf<String>();var used=0;var i=turns.lastIndex\n        while(i>=1){\n            val a=turns[i];val u=turns[i-1]\n            if(a.role!="assistant"||u.role!="user"||a.text.isBlank()||u.text.isBlank()){i--;continue}\n            val overhead=you.length+assistant.length+6\n            val avail=budget-used-overhead-(if(pairs.isEmpty())0 else 2)\n            if(avail<24)break\n            fun clipped(s:String,n:Int)=if(s.length<=n)s else s.take((n-1).coerceAtLeast(0))+"…"\n            val pair=if(u.text.length+a.text.length<=avail)"$you: ${u.text}\\n\\n$assistant: ${a.text}" else {\n                if(pairs.isNotEmpty())break\n                val un=(avail/2).coerceAtMost(u.text.length);val an=avail-un\n                "$you: ${clipped(u.text,un)}\\n\\n$assistant: ${clipped(a.text,an)}"\n            }\n            pairs.add(pair);used+=pair.length+(if(pairs.size==1)0 else 2);i-=2\n        }\n        return pairs.asReversed().joinToString("\\n\\n")\n    }\n}\n'
+          from pathlib import Path
+          p=Path('app/src/main/java/com/example/llama/MainActivity.kt');s=p.read_text()
+          def rep(a,b):
+           global s
+           assert s.count(a)==1,'Plantilla incompatible: '+a[:150]
+           s=s.replace(a,b,1)
+          assert 'private fun v23Transfer(' in s and 'private fun v23Activate(' in s
+          rep('    private fun v179Ask(){',r'''    private fun v24Turns()=V171Turns.parse(v16Raw,v15Welcome(),word("you"),word("assistant"))
+              private fun v24Effective(prompt:String)=if(modTranslate)V24Route.effective(prompt,v24Turns(),v178Label("es","en","pt"))else prompt
+              private fun v179Ask(){''')
+          rep('if(prompt.length>1000){status.text=', 'val effective=v24Effective(prompt);if(effective.length>1000){status.text=')
+          rep('val context=if(v16Raw==v15Welcome())"" else v16Raw.takeLast(600)','val search=V24Route.search(effective)\n        val context=if(search||!modHistory)"" else V24Route.context(v24Turns(),word("you"),word("assistant"),600)')
+          rep('val instructions=(prefs.getString("v16_instructions","")?:"").take(300)','val instructions=if(search)"" else (prefs.getString("v16_instructions","")?:"").take(300)')
+          rep('V179Http.chat(prompt,context,instructions,language)','V179Http.chat(effective,context,instructions,language)')
+          rep('val date=V23Date.answer(prompt,locale)\n            val calculated=date?:V21Math.answer(prompt,locale)',r'''val date=V23Date.answer(prompt,locale)?:V24Route.clock(prompt,locale)
+                      val clarification=if(modTranslate)V24Route.clarification(prompt,locale)else null
+                      val offlineSearch=if(v179Mode=="local"&&V24Route.search(prompt))v178Label("La búsqueda necesita Internet. Cambia a modo Automático o En línea si deseas consultar fuentes.","Search needs Internet. Choose Automatic or Online to consult sources.","A pesquisa precisa de Internet. Escolha Automático ou Online para consultar fontes.")else null
+                      val math=V21Math.answer(prompt,locale)
+                      val calculated=date?:clarification?:offlineSearch?:math''')
+          rep('v15RestoreContext=true;if(date==null)v21Count("math");saveHistory();','v15RestoreContext=true;if(math!=null&&date==null&&clarification==null&&offlineSearch==null)v21Count("math");saveHistory();')
+          rep('if(v179Mode=="online"){if(prompt.isNotEmpty())v179Ask();return}\n        if(v179CanLocal())',r'''if(prompt.isEmpty())return
+                  if(v179Mode=="online"||(v179Mode=="auto"&&V24Route.search(prompt))){v179Ask();return}
+                  // Only use a stronger model already on disk and currently compatible. Never download silently.
+                  if(v179Mode=="auto"&&profile==lite&&V24Route.advanced(prompt)&&File(noBackupFilesDir,standard.file+".gguf").isFile&&v21Fits(standard)){
+                      v23Activate(standard,true);return
+                  }
+                  if(v179CanLocal())''')
+          rep('val history=if(modHistory&&v15RestoreContext)v16Raw.takeLast(1800) else ""','val effective=v24Effective(prompt);if(effective.length>2000){status.text=word("limit");return}\n        val history=if(modHistory&&v15RestoreContext)V24Route.context(v24Turns(),word("you"),word("assistant"),1800) else ""')
+          rep('val request=if(history.isBlank())prompt else "Earlier conversation (reference only):\\n"+history+"\\n\\nCurrent user request:\\n"+prompt','val request=if(history.isBlank())effective else "Earlier conversation (reference only; may be incomplete):\\n"+history+"\\n\\nCurrent user request:\\n"+effective')
+          # Do not keep a cancelled/failed partial generation in the native context without restoring the visible transcript.
+          rep('catch(e:CancellationException){status.text=word("stopped");throw e}\n            catch(e:Exception){status.text=word("error")}','catch(e:CancellationException){v21OnlineDirty=true;status.text=word("stopped");throw e}\n            catch(e:Exception){v21OnlineDirty=true;status.text=word("error")}')
+          rep('    private fun v171More(){',r'''    private fun v24Search(){
+                  if(busy)return
+                  v14Page("home");input.setText(v178Label("Buscar información: ","Search: ","Pesquisar: "));input.setSelection(input.length());input.requestFocus()
+                  (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(input,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+              }
+              private fun v171More(){''')
+          rep('        add("grid",v16Label("tools")){v14Page("tools")}','        add("search",v178Label("Buscar información","Search information","Pesquisar informação")){v24Search()}\n        add("grid",v16Label("tools")){v14Page("tools")}')
+          rep('keys.addAll(listOf("personalize","storage","privacy"))','keys.addAll(listOf("search_public_v24","personalize","storage","privacy"))')
+          rep('fun label(key:String)=if(key.startsWith("v18_"))','fun label(key:String)=if(key=="search_public_v24")v178Label("Buscar información","Search information","Pesquisar informação") else if(key.startsWith("v18_"))')
+          rep('when(key){"code_tool"->v17Open();"translate_tool"->v19Translate();','when(key){"search_public_v24"->v24Search();"code_tool"->v17Open();"translate_tool"->v19Translate();')
+          rep('"code_tool"->"code";"translate_tool"->"translate";','"search_public_v24"->"search";"code_tool"->"code";"translate_tool"->"translate";')
+          p.write_text(s)
+          (p.parent/'V24Route.kt').write_text(ROUTE)
+          print('PASS: V24 rutas, contexto acotado, fecha/hora, traduccion y modelos guardados')
+          IA_ADAPTIVE24
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
