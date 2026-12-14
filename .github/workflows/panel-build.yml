@@ -2176,6 +2176,64 @@ jobs:
           (p.parent/'V21Math.kt').write_text('package com.example.llama\nimport java.math.BigDecimal\nimport java.math.RoundingMode\nimport java.util.Locale\ninternal object V21Math {\n    fun answer(raw:String,lang:String):String? {\n        if(raw.length>160)return null\n        var text=raw.trim().lowercase(Locale.ROOT).replace(\'×\',\'*\').replace(\'÷\',\'/\').replace(\'−\',\'-\')\n        text=text.trimStart(\'¿\').trimEnd(\'?\').trim()\n        text=text.replace(Regex("^(cu[aá]nto es|calcula|calculate|what is|quanto [eé]|calcule)\\\\s+"),"")\n        val num="(-?\\\\d{1,18}(?:[.,]\\\\d{1,12})?)"\n        val pct=Regex("^$num\\\\s*%\\\\s*(?:de|of)\\\\s+$num$").matchEntire(text)\n        val op=Regex("^$num\\\\s*([+*/-]|por|times|mais|menos|m[aá]s|plus|minus)\\\\s*$num$").matchEntire(text)\n        if(pct==null&&op==null)return null\n        fun n(s:String)=BigDecimal(s.replace(\',\',\'.\'))\n        fun fmt(v:BigDecimal)=v.stripTrailingZeros().toPlainString().let{if(lang=="es"||lang=="pt")it.replace(\'.\',\',\')else it}\n        return try {\n            val a=n((pct?:op!!).groupValues[1]);val b=n(if(pct!=null)pct.groupValues[2] else op!!.groupValues[3]);var approximate=false\n            val symbol=if(pct!=null)"%" else when(op!!.groupValues[2]){"por","times","*"->"×";"/"->"÷";"mais","más","mas","plus","+"->"+";else->"−"}\n            val value=when(symbol){"%"->a.multiply(b).movePointLeft(2);"×"->a.multiply(b);"+"->a.add(b);"−"->a.subtract(b);else->{if(b.signum()==0)return when(lang){"es"->"No se puede dividir entre cero.";"pt"->"Não é possível dividir por zero.";else->"Cannot divide by zero."};try{a.divide(b)}catch(e:ArithmeticException){approximate=true;a.divide(b,12,RoundingMode.HALF_UP)}}}\n            val exp=if(pct!=null)fmt(a)+"% "+(if(lang=="en")"of" else "de")+" "+fmt(b) else fmt(a)+" "+symbol+" "+fmt(b)\n            exp+(if(approximate)" ≈ " else " = ")+fmt(value)\n        }catch(e:ArithmeticException){null}catch(e:NumberFormatException){null}\n    }\n}\n')
           print('PASS: IA local gratuita, selector, consentimiento, calculadora y contadores locales')
           IA_LOCAL21
+      - name: Chat compacto V21.1
+        working-directory: llama.cpp/examples/llama.android
+        shell: bash
+        run: |
+          python3 <<'IA_CHAT_STEP211'
+          from pathlib import Path
+          p=Path('app/src/main/java/com/example/llama/MainActivity.kt');s=p.read_text()
+          def rep(a,b):
+           global s
+           assert s.count(a)==1,'Plantilla incompatible: '+a[:100]
+           s=s.replace(a,b,1)
+          # The conversation renderer is independent of inference, history and storage.
+          a=s.index('        for(t in turns){',s.index('    private fun v171Render(){'))
+          b=s.index('    private fun v171Formatted(',a)
+          old=s[a:b]
+          assert old.count('actions.addView(v171IconButton("copy",word("copy"))')==1
+          assert 'v171Last=msg;v171StreamText=StringBuilder(t.text);v171Displayed=t.text.length' in old
+          assert 'v171Messages.addView(row,LinearLayout.LayoutParams(-1,-2))' in old
+          s=s[:a]+'''        // V21.1: compact conversation rows, no persistent copy toolbar.
+                  for(t in turns){
+                      val user=t.role=="user"
+                      val row=LinearLayout(this).apply{
+                          orientation=LinearLayout.VERTICAL
+                          gravity=if(user)android.view.Gravity.END else android.view.Gravity.START
+                          setPadding(0,dp(if(user)12 else 5),0,dp(if(user)3 else 9))
+                      }
+                      val msg=text(16f).apply{
+                          includeFontPadding=false
+                          setLineSpacing(dp(if(user)2 else 3).toFloat(),1.08f)
+                          setPadding(dp(if(user)13 else 0),dp(if(user)10 else 5),dp(if(user)13 else 0),dp(if(user)10 else 5))
+                          setTextColor(fg)
+                          setTextIsSelectable(modCopy && t.text.isNotBlank())
+                          if(user){
+                              background=v14Shape(v14Mix(bg,fg,0.095f),20)
+                              maxWidth=minOf(dp(560),(resources.displayMetrics.widthPixels*0.80f).toInt())
+                          }
+                      }
+                      msg.text=if(user)t.text else v171Formatted(t.text)
+                      row.addView(msg,LinearLayout.LayoutParams(if(user)-2 else -1,-2))
+                      if(!user){
+                          v171Last=msg;v171StreamText=StringBuilder(t.text);v171Displayed=t.text.length
+                      }
+                      v171Messages.addView(row,LinearLayout.LayoutParams(-1,-2))
+                  }
+              }
+          '''+s[b:]
+          # Keep blank assistant streaming views attached; only final rendering enables selection.
+          rep('v171Messages=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(2),dp(8),dp(2),dp(8))}', 'v171Messages=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(4),dp(4),dp(4),dp(12))}')
+          # Maintain chosen app colors and system/IME insets; refine composer visually only.
+          rep('background=v14Shape(v14Mix(bg,fg,0.07f),26,v14Mix(bg,fg,0.10f))}', 'background=v14Shape(v14Mix(bg,fg,0.065f),28,v14Mix(bg,fg,0.085f))}')
+          rep('setPadding(dp(4),dp(13),dp(4),dp(13))}', 'setPadding(dp(8),dp(10),dp(8),dp(10))}')
+          # Existing editor remains accessible from tools. Native text selection remains opt-in via modCopy.
+          assert 'private fun v171StreamNow()' in s and 'private fun v171Formatted(' in s and 'private fun v17Open(' in s
+          assert 'if(modCode)add("code",v17Label("title")){v17Open()}' in s
+          assert 'actions.addView(v171IconButton("copy",word("copy"))' not in s
+          p.write_text(s)
+          print('PASS: chat compacto, sin barra de copiar, seleccion nativa y streaming conservados')
+          IA_CHAT_STEP211
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
