@@ -1766,6 +1766,78 @@ jobs:
           ET.ElementTree(r).write(app/'res/values/ia_v18.xml',encoding='utf-8',xml_declaration=True)
           print('PASS: módulos locales añadidos a V17.1')
           PYCODE18
+      - name: Interfaz compacta V17.12
+        working-directory: llama.cpp/examples/llama.android
+        shell: bash
+        run: |
+          python3 <<'IA_UI1712'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          app=Path('app/src/main'); p=app/'java/com/example/llama/MainActivity.kt';s=p.read_text()
+          def rep(a,b):
+           global s
+           assert s.count(a)==1, 'Plantilla inesperada: '+a[:110]
+           s=s.replace(a,b,1)
+          assert 'private fun v171Menu(' in s and 'private fun v18Tools(' in s and 'private fun v179Ask(' in s
+          # Flat, compact navigation. Keep the current actions and active conversation.
+          a=s.index('    private fun v171Menu(){'); b=s.index('    private fun v171Copy(',a)
+          s=s[:a]+r'''    private fun v171Menu(){
+                  if(busy)return
+                  val body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(14),dp(12),dp(14),dp(12));setBackgroundColor(bg)}
+                  val dialog=android.app.Dialog(this)
+                  val sc=ScrollView(this).apply{addView(body);isFillViewport=true;isVerticalScrollBarEnabled=false}
+                  dialog.setContentView(sc)
+                  fun item(icon:String,label:String,selected:Boolean=false,action:()->Unit){
+                      val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL;setPadding(dp(10),0,dp(10),0);background=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(v14Mix(bg,fg,0.14f)),v14Shape(if(selected)v14Mix(bg,fg,0.10f) else bg,12),null);isClickable=true;isFocusable=true;setOnClickListener{dialog.dismiss();action()};contentDescription=label}
+                      val im=ImageView(this).apply{val id=resources.getIdentifier("ia_v171_"+icon,"drawable",packageName);if(id!=0)setImageResource(id);setColorFilter(fg);importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO}
+                      row.addView(im,LinearLayout.LayoutParams(dp(22),dp(22)).apply{marginEnd=dp(12)})
+                      val t=text(15f).apply{text=label;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;setTextIsSelectable(false);importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO}
+                      row.addView(t,LinearLayout.LayoutParams(0,-2,1f));body.addView(row,LinearLayout.LayoutParams(-1,dp(46)))
+                  }
+                  body.addView(v14CardLabel(visual("assistant",getString(R.string.app_name)),22f).apply{setTypeface(typeface,Typeface.BOLD);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END})
+                  item("new",v14Label("new_chat")){v14Page("home");v15New()}
+                  item("grid",v16Label("tools"),v14Selected=="tools"){v14Page("tools")}
+                  if(v18Projects&&modHistory)item("folder",v18Label("projects")){v18ProjectMenu()}
+                  if(modHistory){
+                      val search=EditText(this).apply{hint=v178Label("Buscar conversaciones","Search chats","Buscar conversas");setSingleLine(true);textSize=14f;setTextColor(fg);setHintTextColor(v14Muted);setPadding(dp(12),0,dp(12),0);background=v14Shape(v14Mix(bg,fg,0.07f),20)}
+                      body.addView(search,LinearLayout.LayoutParams(-1,dp(44)).apply{topMargin=dp(12);bottomMargin=dp(10)})
+                      body.addView(v14CardLabel(v14Label("history"),13f).apply{setTextColor(v14Muted)})
+                      val list=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};body.addView(list)
+                      fun render(q:String){list.removeAllViews();for(c in v15Chats.sortedByDescending{it.updated}.filter{it.title.contains(q,true)}.take(50)){
+                          val t=text(15f).apply{text=c.title;gravity=android.view.Gravity.CENTER_VERTICAL;setPadding(dp(12),0,dp(12),0);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;setTextIsSelectable(false);background=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(v14Mix(bg,fg,0.14f)),v14Shape(if(c.id==v15Active)v14Mix(bg,fg,0.10f) else bg,12),null);isFocusable=true;setOnClickListener{dialog.dismiss();v15Switch(c.id)}}
+                          list.addView(t,LinearLayout.LayoutParams(-1,dp(42)))
+                      }}
+                      render("");search.addTextChangedListener(object:android.text.TextWatcher{override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){};override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){render(s?.toString().orEmpty())};override fun afterTextChanged(s:android.text.Editable?){} })
+                      item("history",v171Label("all_chats")){v14Page("history")}
+                  }
+                  body.addView(View(this).apply{setBackgroundColor(v14Mix(bg,fg,0.12f))},LinearLayout.LayoutParams(-1,dp(1)).apply{topMargin=dp(12);bottomMargin=dp(6)})
+                  item("star",v14Label("premium"),v14Selected=="premium"){v14Page("premium")}
+                  item("gear",v14Label("settings"),v14Selected=="settings"){v14Page("settings")}
+                  body.isFocusableInTouchMode=true;body.requestFocus()
+                  dialog.show();dialog.window?.apply{setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bg));setGravity(android.view.Gravity.START or android.view.Gravity.TOP);setLayout(minOf(dp(340),(resources.displayMetrics.widthPixels*0.85f).toInt()),-1);setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);setDimAmount(0.40f)}
+              }
+          ''' + s[b:]
+          # Center compound icons horizontally instead of above an empty text line.
+          rep('d?.setTint(tint);b.setCompoundDrawablesRelativeWithIntrinsicBounds(null,d,null,null);b.compoundDrawablePadding=0','d?.setTint(tint);b.gravity=android.view.Gravity.CENTER;b.includeFontPadding=false;b.setCompoundDrawablesRelativeWithIntrinsicBounds(d,null,null,null);b.compoundDrawablePadding=0')
+          rep('setPadding(0,dp(8),0,dp(14))','setPadding(0,dp(if(user)8 else 2),0,dp(if(user)4 else 8))')
+          rep('setPadding(dp(if(user)14 else 2),dp(10),dp(if(user)14 else 2),dp(10))','setPadding(dp(if(user)14 else 2),dp(8),dp(if(user)14 else 2),dp(6))')
+          rep('if(modCopy&&t.text.isNotBlank()&&(!busy||t!==turns.last()))','if(modCopy&&t.text.isNotBlank()&&(!busy||phase=="online"||t!==turns.last()))')
+          # Keep the composer aligned and retain system/keyboard insets from V14.
+          rep('gravity=android.view.Gravity.BOTTOM;setPadding(dp(4),dp(4),dp(4),dp(4));background=v14Shape(v14Surface,30,v14Mix(bg,fg,0.13f))','gravity=android.view.Gravity.CENTER_VERTICAL;setPadding(dp(4),dp(4),dp(4),dp(4));background=v14Shape(v14Surface,26,v14Mix(bg,fg,0.13f))')
+          rep('send.setPadding(dp(12),dp(12),dp(12),dp(12));v171Icon(send,key','send.minWidth=0;send.minimumWidth=0;send.minHeight=0;send.minimumHeight=0;send.setPadding(dp(12),dp(12),dp(12),dp(12));v171Icon(send,key')
+          # Keep mode indicator but make it visually lighter; fix final copy action.
+          rep('gravity=android.view.Gravity.CENTER;maxLines=3};v14Home.addView(status)','gravity=android.view.Gravity.CENTER;maxLines=3;setPadding(0,dp(2),0,dp(6))};v14Home.addView(status)')
+          # Remove unnecessary buttons from empty chat, preserve functional tools in drawer/plus.
+          a=s.index('            if(modCode)intro.addView(');b=s.index('v171Messages.addView(intro',a)
+          s=s[:a]+s[b:]
+          rep('gravity=android.view.Gravity.CENTER;setPadding(dp(12),dp(40),dp(12),dp(24))','gravity=android.view.Gravity.CENTER;setPadding(dp(12),dp(24),dp(12),dp(24))')
+          # Icons drawn from local vector resources, no new dependencies.
+          icons={'grid':'M3,3h8v8H3z M13,3h8v8h-8z M3,13h8v8H3z M13,13h8v8h-8z','folder':'M2,5h8l2,2h10v13H2z','history':'M12,2a10,10 0,1 0,10 10h-2a8,8 0,1 1,-8 -8z M11,6h2v6l4,3 -1,2 -5,-4z','star':'M12,2l3,7 8,1 -6,5 2,8 -7,-4 -7,4 2,-8 -6,-5 8,-1z','gear':'M10,2h4l1,3 3,1 3,-1 2,4 -2,2v3l2,2 -2,4 -3,-1 -3,1 -1,3h-4l-1,-3 -3,-1 -3,1 -2,-4 2,-2v-3L1,9l2,-4 3,1 3,-1z M12,8a4,4 0,1 0,0 8a4,4 0,1 0,0 -8z'}
+          for k,d in icons.items():
+           f=app/'res/drawable'/('ia_v171_'+k+'.xml');assert not f.exists();f.write_text('<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillType="evenOdd" android:fillColor="#FFFFFFFF" android:pathData="'+d+'"/></vector>');ET.parse(f)
+          p.write_text(s)
+          print('PASS: menu plano con iconos, busqueda, compositor alineado, espacios y acciones de copia')
+          IA_UI1712
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
