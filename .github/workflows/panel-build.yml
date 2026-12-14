@@ -777,6 +777,158 @@ jobs:
           (res/'drawable/ia_v14_tools.xml').write_bytes((res/'drawable/ia_v16_tools.xml').read_bytes())
           print('PASS: V16.1 formato local y configuración, sin cambios del motor ni descargas')
           PYFORMAT16
+      - name: Editor de codigo V17
+        working-directory: llama.cpp/examples/llama.android
+        env:
+          VISUAL_JSON: ${{ inputs.visual }}
+        shell: bash
+        run: |
+          python3 <<'PYCODE17'
+          import json,os,xml.etree.ElementTree as ET
+          from pathlib import Path
+          app=Path('app/src/main');p=app/'java/com/example/llama/MainActivity.kt';s=p.read_text()
+          def rep(old,new):
+           global s
+           assert s.count(old)==1, 'Plantilla incompatible: '+old[:110]
+           s=s.replace(old,new,1)
+          assert 'private fun v16Tools(' in s and 'private fun v17Open(' not in s
+          UI=r'''
+              private var v17Export=false
+              private fun v17DraftFile()=android.util.AtomicFile(File(filesDir,"v17-draft.txt"))
+              private fun v17ExportFile()=File(filesDir,"v17-export.tmp")
+              private fun v17ReadDraft():String {
+                  return try{v17DraftFile().openRead().bufferedReader(Charsets.UTF_8).use{it.readText()}}catch(e:java.io.FileNotFoundException){prefs.getString("v17_draft","")?:""}
+              }
+              private fun v17SaveDraft(value:String,language:String):Boolean {
+                  val file=v17DraftFile();var stream:java.io.FileOutputStream?=null
+                  return try{val out=file.startWrite();stream=out;val writer=out.bufferedWriter(Charsets.UTF_8);writer.write(value);writer.flush();file.finishWrite(out);stream=null;prefs.edit().remove("v17_draft").putString("v17_language",language).commit()}catch(e:Exception){stream?.let{file.failWrite(it)};false}
+              }
+              private fun v17ClearFiles(){v17DraftFile().delete();v17ExportFile().delete();v17Export=false}
+          
+              private fun v17Label(key:String):String=getString(resources.getIdentifier("ia_v17_"+key,"string",packageName))
+              private fun v17Toast(key:String){Toast.makeText(this,v17Label(key),Toast.LENGTH_SHORT).show()}
+              private fun v17Open(){
+                  if(!modCode||busy)return
+                  val body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(8));setBackgroundColor(bg)}
+                  val lang=Spinner(this);val languages=V17Code.languages
+                  lang.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,languages);lang.setSelection(languages.indexOf(prefs.getString("v17_language","Python")).coerceAtLeast(0));body.addView(lang)
+                  val editor=EditText(this).apply{setTextColor(fg);setHintTextColor(v14Muted);hint=v17Label("hint");typeface=Typeface.MONOSPACE;textSize=14f;gravity=android.view.Gravity.TOP or android.view.Gravity.START;inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;filters=emptyArray();isSaveEnabled=false;setHorizontallyScrolling(true);setPadding(dp(10),dp(10),dp(10),dp(10));background=v14Shape(v14Surface,12);setText(try{v17ReadDraft()}catch(e:Exception){v17Toast("error");""})}
+                  val note=v14CardLabel("",12f);body.addView(note)
+                  body.addView(editor,LinearLayout.LayoutParams(-1,0,1f))
+                  fun language()=lang.selectedItem?.toString()?:"Text"
+                  fun refresh(){
+                      val value=editor.text;note.text="${value.length} · ${value.count{it=='\n'}+1} "+v17Label("lines")
+                      for(span in value.getSpans(0,value.length,V17Tint::class.java))value.removeSpan(span)
+                      if(value.length>24000)return
+                      for(t in V17Code.tokens(value.toString(),language())){
+                          val c=when(t.kind){"comment"->if(ink(bg)==Color.BLACK)Color.rgb(90,100,110) else Color.rgb(158,172,185);"string"->if(ink(bg)==Color.BLACK)Color.rgb(0,105,60) else Color.rgb(125,220,155);"number"->if(ink(bg)==Color.BLACK)Color.rgb(145,60,0) else Color.rgb(251,191,100);else->if(ink(bg)==Color.BLACK)Color.rgb(85,40,155) else Color.rgb(195,155,250)}
+                          value.setSpan(V17Tint(c),t.start,t.end,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                      }
+                  }
+                  val refreshTask=Runnable{refresh()}
+                  val watcher=object:android.text.TextWatcher{override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){};override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){};override fun afterTextChanged(s:android.text.Editable?){editor.removeCallbacks(refreshTask);editor.postDelayed(refreshTask,180)}}
+                  editor.addTextChangedListener(watcher)
+                  lang.onItemSelectedListener=object:android.widget.AdapterView.OnItemSelectedListener{override fun onNothingSelected(parent:android.widget.AdapterView<*>?){};override fun onItemSelected(parent:android.widget.AdapterView<*>?,view:View?,position:Int,id:Long){refresh()}}
+                  val dialog=AlertDialog.Builder(this).setTitle(v17Label("title")).setView(body).setNegativeButton(v17Label("close"),null).create()
+                  fun pair(a:String,action:()->Unit,b:String,other:()->Unit){val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL};row.addView(v14Button(v17Label(a)){action()},LinearLayout.LayoutParams(0,-2,1f));row.addView(v14Button(v17Label(b)){other()},LinearLayout.LayoutParams(0,-2,1f));body.addView(row)}
+                  pair("import",{
+                      val blocks=V16Format.codeBlocks(v16Raw,word("assistant"),word("you"));if(blocks.isEmpty())v17Toast("no_blocks")else AlertDialog.Builder(this).setTitle(v17Label("import")).setItems(blocks.mapIndexed{i,s->"${i+1}. "+s.replace('\n',' ').take(70)}.toTypedArray()){_,i->
+                          if(editor.text.isEmpty())editor.setText(blocks[i])else AlertDialog.Builder(this).setMessage(v17Label("replace_confirm")).setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok){_,_->editor.setText(blocks[i])}.show()
+                      }.setNegativeButton(android.R.string.cancel,null).show()
+                  },"save",{if(v17SaveDraft(editor.text.toString(),language()))v17Toast("saved")else v17Toast("error")})
+                  pair("find",{v17Find(editor)},"export",{v17StartExport(editor.text.toString(),language())})
+                  if(modCopy)pair("copy",{try{(getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Code",editor.text.toString()));v17Toast("copied")}catch(e:Exception){v17Toast("copy_error")}},"preview",{v17Preview(editor.text.toString(),language())})
+                  else body.addView(v14Button(v17Label("preview")){v17Preview(editor.text.toString(),language())})
+                  if(testMode)body.addView(v14Button(v17Label("ai"),true){
+                      val actions=listOf("generate","fix","explain");AlertDialog.Builder(this).setTitle(v17Label("ai")).setItems(actions.map{v17Label(it)}.toTypedArray()){_,i->
+                          val prefix=v17Label(actions[i]+"_prompt")+" ("+language()+"):\n";val a=editor.selectionStart.coerceAtLeast(0);val b=editor.selectionEnd.coerceAtLeast(0);val selected=if(a!=b)editor.text.substring(minOf(a,b),maxOf(a,b)) else editor.text.toString();val value=if(i==0)prefix else prefix+selected
+                          if(value.length>2000){v17Toast("ai_limit");return@setItems}
+                          if(!ready){v17Toast("prepare");return@setItems}
+                          if(!v17SaveDraft(editor.text.toString(),language())){v17Toast("error");return@setItems}
+                          dialog.dismiss();v14Page("home");input.setText(value);input.setSelection(input.length());input.requestFocus()
+                      }.show()
+                  })
+                  dialog.setOnDismissListener{editor.removeCallbacks(refreshTask);editor.removeTextChangedListener(watcher)}
+                  dialog.show();dialog.window?.setLayout(-1,-1);dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);refresh()
+              }
+              private class V17Tint(color:Int):android.text.style.ForegroundColorSpan(color)
+              private fun v17Find(editor:EditText){
+                  val body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(8),dp(16),dp(8))}
+                  val query=EditText(this).apply{hint=v17Label("find");setSingleLine(true)};val replacement=EditText(this).apply{hint=v17Label("replacement");setSingleLine(true)};body.addView(query);body.addView(replacement)
+                  AlertDialog.Builder(this).setTitle(v17Label("find_replace")).setView(body).setNegativeButton(android.R.string.cancel,null).setNeutralButton(v17Label("next")){_,_->
+                      val q=query.text.toString();val data=editor.text.toString();if(q.isEmpty())return@setNeutralButton
+                      val at=data.indexOf(q,editor.selectionEnd.coerceAtLeast(0)).let{if(it<0)data.indexOf(q)else it};if(at<0)v17Toast("not_found")else{editor.requestFocus();editor.setSelection(at,at+q.length)}
+                  }.setPositiveButton(v17Label("replace_all")){_,_->
+                      val q=query.text.toString();if(q.isEmpty())return@setPositiveButton
+                      editor.setText(V17Code.replaceAll(editor.text.toString(),q,replacement.text.toString()))
+                  }.show()
+              }
+              private fun v17StartExport(code:String,language:String){
+                  if(!modCode||code.isBlank()||v17Export)return
+                  v17Export=true
+                  lifecycleScope.launch{try{
+                      withContext(Dispatchers.IO){v17ExportFile().bufferedWriter(Charsets.UTF_8).use{it.write(code)}}
+                      startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE,"codigo."+V17Code.extension(language)),1701)
+                  }catch(e:CancellationException){v17ExportFile().delete();v17Export=false;throw e}catch(e:Exception){v17ExportFile().delete();v17Export=false;v17Toast("error")}}
+              }
+              override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+                  super.onActivityResult(requestCode,resultCode,data);if(requestCode!=1701)return
+                  val uri=data?.data;val file=v17ExportFile()
+                  if(resultCode!=android.app.Activity.RESULT_OK||uri==null||!file.isFile||!modCode){file.delete();v17Export=false;return}
+                  lifecycleScope.launch{try{withContext(Dispatchers.IO){val stream=contentResolver.openOutputStream(uri,"wt")?:error("output unavailable");stream.use{out->file.inputStream().use{it.copyTo(out)}}};v17Toast("exported")}catch(e:CancellationException){throw e}catch(e:Exception){v17Toast("error")}finally{file.delete();v17Export=false}}
+              }
+              override fun onSaveInstanceState(outState:Bundle){super.onSaveInstanceState(outState);outState.putBoolean("v17_export_pending",v17Export)}
+              private fun v17Preview(code:String,language:String){
+                  if(language!="HTML"){v17Toast("html_only");return}
+                  val web=android.webkit.WebView(this)
+                  with(web.settings){javaScriptEnabled=false;allowFileAccess=false;allowContentAccess=false;blockNetworkLoads=true;domStorageEnabled=false;javaScriptCanOpenWindowsAutomatically=false;setSupportMultipleWindows(false);mixedContentMode=android.webkit.WebSettings.MIXED_CONTENT_NEVER}
+                  web.webViewClient=object:android.webkit.WebViewClient(){
+                      override fun shouldOverrideUrlLoading(view:android.webkit.WebView?,request:android.webkit.WebResourceRequest?)=true
+                      override fun shouldOverrideUrlLoading(view:android.webkit.WebView?,url:String?)=true
+                      override fun shouldInterceptRequest(view:android.webkit.WebView?,request:android.webkit.WebResourceRequest?):android.webkit.WebResourceResponse=android.webkit.WebResourceResponse("text/plain","UTF-8",java.io.ByteArrayInputStream(ByteArray(0)))
+                  }
+                  val safe="<!doctype html><meta charset='utf-8'><meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'\">"+code
+                  val dlg=AlertDialog.Builder(this).setTitle(v17Label("preview")).setView(web).setPositiveButton(v17Label("close"),null).create()
+                  dlg.setOnDismissListener{web.stopLoading();(web.parent as? android.view.ViewGroup)?.removeView(web);web.destroy()};dlg.show();dlg.window?.setLayout(-1,-1)
+                  web.loadDataWithBaseURL(null,safe,"text/html","UTF-8",null)
+              }
+          '''
+          CODE=r'''
+          package com.example.llama
+          internal object V17Code {
+              val languages=listOf("Text","Python","JavaScript","TypeScript","HTML","CSS","Kotlin","Java","C","C++","SQL","JSON","Bash")
+              fun extension(lang:String)=when(lang){"Python"->"py";"JavaScript"->"js";"TypeScript"->"ts";"HTML"->"html";"CSS"->"css";"Kotlin"->"kt";"Java"->"java";"C"->"c";"C++"->"cpp";"SQL"->"sql";"JSON"->"json";"Bash"->"sh";else->"txt"}
+              data class Token(val start:Int,val end:Int,val kind:String)
+              private val common="if|else|for|while|return|break|continue|class|new|import|from|def|fun|val|var|let|const|public|private|protected|static|void|int|float|double|boolean|true|false|null|None|True|False|try|catch|except|finally|throw|async|await|yield|in|is|when|switch|case|SELECT|FROM|WHERE|JOIN|INSERT|UPDATE|DELETE|CREATE|TABLE"
+              fun tokens(s:String,language:String):List<Token>{
+                  if(s.length>24000||language=="Text")return emptyList()
+                  val comment=when(language){"Python","Bash"->"#[^\\n]*";"SQL"->"--[^\\n]*";"HTML"->"<!--[\\s\\S]*?-->";"CSS"->"/\\*[\\s\\S]*?\\*/";"JSON"->"(?!)";else->"//[^\\n]*|/\\*[\\s\\S]*?\\*/"}
+                  val str="\"(?:\\\\.|[^\"\\\\\\n]){0,128}\"|'(?:\\\\.|[^'\\\\\\n]){0,128}'"
+                  val pattern=Regex("($comment)|($str)|(\\b\\d+(?:\\.\\d+)?\\b)|(\\b(?:$common)\\b)")
+                  return pattern.findAll(s).take(3000).map{m->Token(m.range.first,m.range.last+1,when{m.groups[1]!=null->"comment";m.groups[2]!=null->"string";m.groups[3]!=null->"number";else->"keyword"})}.toList()
+              }
+              fun replaceAll(s:String,query:String,replacement:String):String=if(query.isEmpty())s else s.replace(query,replacement)
+          }
+          '''
+          LABELS=[['title', 'Editor de código', 'Code editor', 'Editor de código'], ['hint', 'Escribe o importa código', 'Write or import code', 'Escreva ou importe código'], ['lines', 'líneas', 'lines', 'linhas'], ['import', 'Importar del chat', 'Import from chat', 'Importar do chat'], ['save', 'Guardar borrador', 'Save draft', 'Salvar rascunho'], ['find', 'Buscar', 'Find', 'Buscar'], ['export', 'Exportar archivo', 'Export file', 'Exportar arquivo'], ['copy', 'Copiar', 'Copy', 'Copiar'], ['preview', 'Vista HTML', 'HTML preview', 'Prévia HTML'], ['ai', 'Consultar a la IA', 'Ask AI', 'Consultar IA'], ['generate', 'Generar código', 'Generate code', 'Gerar código'], ['fix', 'Corregir código', 'Fix code', 'Corrigir código'], ['explain', 'Explicar código', 'Explain code', 'Explicar código'], ['generate_prompt', 'Genera código para esta tarea', 'Generate code for this task', 'Gere código para esta tarefa'], ['fix_prompt', 'Corrige este código y explica los cambios', 'Fix this code and explain the changes', 'Corrija este código e explique as mudanças'], ['explain_prompt', 'Explica este código', 'Explain this code', 'Explique este código'], ['close', 'Cerrar', 'Close', 'Fechar'], ['no_blocks', 'No hay bloques de código completos en el chat', 'No complete code blocks in this chat', 'Não há blocos de código completos no chat'], ['replace_confirm', '¿Reemplazar el texto actual?', 'Replace the current text?', 'Substituir o texto atual?'], ['saved', 'Borrador guardado en este dispositivo', 'Draft saved on this device', 'Rascunho salvo neste dispositivo'], ['error', 'No se pudo completar la operación', 'Could not complete the operation', 'Não foi possível concluir a operação'], ['copied', 'Código copiado', 'Code copied', 'Código copiado'], ['ai_limit', 'La IA admite hasta 2000 caracteres por solicitud. Selecciona un fragmento menor.', 'AI accepts up to 2000 characters per request. Use a smaller excerpt.', 'A IA aceita até 2000 caracteres por solicitação. Use um trecho menor.'], ['prepare', 'Prepara la IA desde Inicio antes de consultar', 'Prepare AI from Home before asking', 'Prepare a IA em Início antes de consultar'], ['replacement', 'Reemplazar por', 'Replace with', 'Substituir por'], ['find_replace', 'Buscar y reemplazar', 'Find and replace', 'Buscar e substituir'], ['next', 'Buscar siguiente', 'Find next', 'Buscar próximo'], ['not_found', 'No encontrado', 'Not found', 'Não encontrado'], ['replace_all', 'Reemplazar todo', 'Replace all', 'Substituir tudo'], ['exported', 'Archivo exportado', 'File exported', 'Arquivo exportado'], ['html_only', 'Selecciona HTML para la vista previa estática', 'Select HTML for static preview', 'Selecione HTML para a prévia estática'], ['copy_error', 'No se pudo copiar. Usa Exportar archivo.', 'Could not copy. Use Export file.', 'Não foi possível copiar. Use Exportar arquivo.']]
+          
+          rep('if(modCode&&testMode)keys.add("code_tool")','if(modCode)keys.add("code_tool")')
+          rep('"code_tool","translate_tool"->{v14Page("home");if(testMode){input.setText(v16Label(if(key=="code_tool")"code_prompt" else "translate_prompt"));input.setSelection(input.length());input.requestFocus()}}','"code_tool"->v17Open();"translate_tool"->{v14Page("home");if(testMode){input.setText(v16Label("translate_prompt"));input.setSelection(input.length());input.requestFocus()}}')
+          rep('if(modCode)shortcuts.addView(Button(this).apply{v14Style(this,false);text="Programar";setOnClickListener{if(!busy){input.setText("Ajude-me a programar: ");input.setSelection(input.length());input.requestFocus()}}}', 'if(modCode)shortcuts.addView(Button(this).apply{v14Style(this,false);text=v17Label("title");setOnClickListener{v17Open()}}') if False else None
+          # The shortcut text differs by build language; match only the uniquely identified complete line.
+          lines=s.splitlines(keepends=True);matches=[l for l in lines if 'if(modCode)shortcuts.addView(' in l];assert len(matches)==1
+          rep(matches[0],'            if(modCode)shortcuts.addView(v14Button(v17Label("title")){v17Open()},LinearLayout.LayoutParams(0,-2,1f))\n')
+          rep('.remove("v16_instructions").commit()', '.remove("v16_instructions").remove("v17_draft").remove("v17_language").commit()')
+          rep('return@setPositiveButton}\n            ', 'return@setPositiveButton}\n            ') if False else None
+          rep('v15Label("save_error"),Toast.LENGTH_LONG).show();return@setPositiveButton}\n', 'v15Label("save_error"),Toast.LENGTH_LONG).show();return@setPositiveButton}\n            v17ClearFiles()\n')
+          rep('        super.onCreate(savedInstanceState)\n','        super.onCreate(savedInstanceState)\n        v17Export=savedInstanceState?.getBoolean("v17_export_pending")?:false\n')
+          rep('    private fun color(name:String,fallback:String)',UI+'    private fun color(name:String,fallback:String)')
+          p.write_text(s);(p.parent/'V17Code.kt').write_text(CODE)
+          lang=json.loads(os.environ.get('VISUAL_JSON','{}')).get('language','es');idx={'es':1,'en':2,'pt':3}.get(lang,1);root=ET.Element('resources')
+          for row in LABELS:ET.SubElement(root,'string',{'name':'ia_v17_'+row[0],'formatted':'false'}).text='"'+row[idx]+'"'
+          ET.ElementTree(root).write(app/'res/values/ia_v17.xml',encoding='utf-8',xml_declaration=True)
+          print('PASS: editor local, exportacion y vista HTML estatica V17')
+          PYCODE17
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
