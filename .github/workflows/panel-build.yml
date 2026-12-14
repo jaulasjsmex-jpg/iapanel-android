@@ -1838,6 +1838,222 @@ jobs:
           p.write_text(s)
           print('PASS: menu plano con iconos, busqueda, compositor alineado, espacios y acciones de copia')
           IA_UI1712
+      - name: Diseno integral V19
+        working-directory: llama.cpp/examples/llama.android
+        shell: bash
+        run: |
+          python3 <<'IA_UI19'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          app=Path('app/src/main');p=app/'java/com/example/llama/MainActivity.kt';s=p.read_text()
+          def rep(a,b):
+           global s
+           assert s.count(a)==1, 'Plantilla incompatible: '+a[:100]
+           s=s.replace(a,b,1)
+          def region(a,b,new):
+           global s
+           x=s.index(a);y=s.index(b,x+len(a));s=s[:x]+new+s[y:]
+          assert 'private fun v171Menu(' in s and 'private fun v179Ask(' in s and 'private fun v18Tools(' in s
+          # Common visual controls: theme is the actual app theme, not a hard-coded brand.
+          region('    private fun v171Menu(){','    private fun v171Copy(',r'''    private fun v19Icon(key:String,tint:Int=fg):ImageView=ImageView(this).apply{
+                  val id=resources.getIdentifier("ia_v171_"+key,"drawable",packageName)
+                  if(id!=0)setImageResource(id);setColorFilter(tint);importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+              }
+              private fun v19Row(label:String,icon:String,action:()->Unit):LinearLayout=LinearLayout(this).apply{
+                  orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL;minimumHeight=dp(50);setPadding(dp(12),dp(8),dp(12),dp(8));isClickable=true;isFocusable=true
+                  background=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(v14Mix(bg,fg,0.12f)),v14Shape(bg,14),null)
+                  addView(v19Icon(icon),LinearLayout.LayoutParams(dp(22),dp(22)).apply{marginEnd=dp(14)})
+                  addView(text(16f).apply{text=label;setTextIsSelectable(false)},LinearLayout.LayoutParams(0,-2,1f))
+                  contentDescription=label;setOnClickListener{action()}
+              }
+              private fun v19Search(h:String)=EditText(this).apply{
+                  hint=h;setSingleLine(true);textSize=15f;setTextColor(fg);setHintTextColor(v14Muted);setPadding(dp(16),dp(10),dp(16),dp(10));background=v14Shape(v14Mix(bg,fg,0.07f),25)
+              }
+              private fun v19Watch(field:EditText,render:(String)->Unit){field.addTextChangedListener(object:android.text.TextWatcher{override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){};override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){render(s?.toString().orEmpty())};override fun afterTextChanged(s:android.text.Editable?){} })}
+              private fun v19Pins()=prefs.getStringSet("v19_pins",emptySet())?.toSet()?:emptySet()
+              private fun v171Menu(){
+                  if(busy)return
+                  val dialog=android.app.Dialog(this)
+                  val shell=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(10));setBackgroundColor(bg)}
+                  val body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(0,dp(4),0,dp(4))}
+                  val sc=ScrollView(this).apply{addView(body);isFillViewport=true;isVerticalScrollBarEnabled=false};shell.addView(sc,LinearLayout.LayoutParams(-1,0,1f))
+                  fun nav(icon:String,label:String,action:()->Unit){body.addView(v19Row(label,icon){dialog.dismiss();action()})}
+                  nav("home",v14Label("home")){v14Page("home")}
+                  nav("grid",v16Label("tools")){v14Page("tools")}
+                  if(v18Projects&&modHistory)nav("folder",v18Label("projects")){v18ProjectMenu()}
+                  val search=v19Search(v178Label("Buscar conversaciones","Search chats","Buscar conversas"));val list=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
+                  if(modHistory){
+                      body.addView(search,LinearLayout.LayoutParams(-1,dp(48)).apply{topMargin=dp(10);bottomMargin=dp(6)});search.visibility=View.GONE;body.addView(list)
+                      fun render(q:String){
+                          list.removeAllViews();val pins=v19Pins();val chats=v15Chats.sortedByDescending{it.updated}.filter{it.title.contains(q,true)}
+                          for((title,group) in listOf(v178Label("Fijados","Pinned","Fixados") to chats.filter{it.id in pins},v178Label("Conversaciones","Chats","Conversas") to chats.filter{it.id !in pins})){
+                              if(group.isEmpty())continue
+                              list.addView(v14CardLabel(title,14f).apply{setTypeface(typeface,Typeface.BOLD);setPadding(dp(12),dp(16),0,dp(5))})
+                              for(c in group){
+                                  val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL;background=v14Shape(if(c.id==v15Active)v14Mix(bg,fg,0.07f) else bg,12)}
+                                  val t=text(15f).apply{text=c.title;gravity=android.view.Gravity.CENTER_VERTICAL;setPadding(dp(12),0,0,0);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;setTextIsSelectable(false);setOnClickListener{dialog.dismiss();v15Switch(c.id)}}
+                                  row.addView(t,LinearLayout.LayoutParams(0,dp(46),1f));val pinned=c.id in pins
+                                  val pin=v171IconButton(if(pinned)"pin_on" else "pin",v178Label(if(pinned)"Desfijar" else "Fijar",if(pinned)"Unpin" else "Pin",if(pinned)"Desafixar" else "Fixar")){
+                                      val updated=v19Pins().toMutableSet();if(!updated.add(c.id))updated.remove(c.id);prefs.edit().putStringSet("v19_pins",updated).apply();render(search.text.toString())}
+                                  row.addView(pin,LinearLayout.LayoutParams(dp(44),dp(44)));list.addView(row)
+                              }
+                          }
+                      }
+                      render("");v19Watch(search){render(it)}
+                      nav("history",v171Label("all_chats")){v14Page("history")}
+                  }
+                  nav("star",v14Label("premium")){v14Page("premium")}
+                  val bottom=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL;setPadding(0,dp(6),0,0)}
+                  bottom.addView(v14Button(v14Label("new_chat"),true){dialog.dismiss();v14Page("home");v15New()},LinearLayout.LayoutParams(0,dp(48),1f).apply{marginEnd=dp(10)})
+                  if(modHistory)bottom.addView(v171IconButton("search",v15Label("search")){search.visibility=View.VISIBLE;search.requestFocus();sc.smoothScrollTo(0,search.top);(getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(search,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)},LinearLayout.LayoutParams(dp(48),dp(48)))
+                  bottom.addView(v171IconButton("gear",v14Label("settings")){dialog.dismiss();v14Page("settings")},LinearLayout.LayoutParams(dp(48),dp(48)));shell.addView(bottom)
+                  shell.isFocusableInTouchMode=true;shell.requestFocus();dialog.setContentView(shell);dialog.show();dialog.window?.apply{setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bg));setGravity(android.view.Gravity.START or android.view.Gravity.TOP);setLayout(minOf(dp(360),(resources.displayMetrics.widthPixels*0.92f).toInt()),-1);setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);setDimAmount(0.28f)}
+              }
+          ''')
+          # A bottom sheet, shared by the plus menu and the mode and translation selectors.
+          region('    private fun v171More(){','    private fun v171SendStyle(){',r'''    private fun v19Sheet(title:String,rows:List<Triple<String,String,()->Unit>>){
+                  if(busy)return
+                  val dialog=android.app.Dialog(this);val shell=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(8),dp(16),dp(16));background=v14Shape(bg,28,v14Mix(bg,fg,0.12f))}
+                  val handle=View(this).apply{background=v14Shape(v14Mix(bg,fg,0.25f),4)};shell.addView(handle,LinearLayout.LayoutParams(dp(34),dp(4)).apply{gravity=android.view.Gravity.CENTER_HORIZONTAL;bottomMargin=dp(8)})
+                  val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL};header.addView(v14CardLabel(title,20f).apply{setTypeface(typeface,Typeface.BOLD)},LinearLayout.LayoutParams(0,-2,1f));header.addView(v171IconButton("close",v17Label("close")){dialog.dismiss()},LinearLayout.LayoutParams(dp(48),dp(48)));shell.addView(header)
+                  val list=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};for((icon,label,action) in rows)list.addView(v19Row(label,icon){dialog.dismiss();action()})
+                  val sc=ScrollView(this).apply{addView(list);isVerticalScrollBarEnabled=false};shell.addView(sc,LinearLayout.LayoutParams(-1,minOf(dp(50*rows.size+8),(resources.displayMetrics.heightPixels*0.52f).toInt())))
+                  dialog.setContentView(shell);dialog.show();dialog.window?.apply{setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));setGravity(android.view.Gravity.BOTTOM);setLayout(-1,-2);addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);setDimAmount(0.30f)}
+              }
+              private fun v19ModeLabel()=when(v179Mode){"online"->v178Label("En línea","Online","Online");"local"->v178Label("Sin Internet","Offline","Offline");else->v178Label("Automático","Automatic","Automático")}
+              private var v19ModeButton:Button?=null
+              private fun v19Translate(){
+                  if(!modTranslate||busy)return
+                  val options=listOf("English","Español","Português","Français","Deutsch","Italiano","中文","日本語")
+                  v19Sheet(v178Label("Traducir a…","Translate to…","Traduzir para…"),options.map{language->Triple("translate",language,{
+                      v14Page("home");input.setText(v178Label("Traduce al idioma ","Translate into ","Traduza para o idioma ")+language+":\n");input.setSelection(input.length());input.requestFocus();(getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(input,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);Unit})})
+              }
+              private fun v171More(){
+                  if(busy)return
+                  val rows=mutableListOf<Triple<String,String,()->Unit>>()
+                  fun add(icon:String,label:String,action:()->Unit){rows.add(Triple(icon,label,action))}
+                  if(v18Files)add("file",v18Label("files")){v18Pick(false)}
+                  if(v18Imageedit)add("image",v18Label("imageedit")){v18Pick(true)}
+                  if(v18Voice)add("mic",v18Label("voice")){v18VoiceMenu()}
+                  if(modCode)add("code",v17Label("title")){v17Open()}
+                  if(modTranslate)add("translate",v16Label("translate_tool")){v19Translate()}
+                  if(v18Projects&&modHistory)add("folder",v18Label("projects")){v18ProjectMenu()}
+                  add("grid",v16Label("tools")){v14Page("tools")}
+                  v19Sheet(v16Label("tools"),rows)
+              }
+          ''')
+          # Actual mode selector with a single active choice, not repeated offline buttons.
+          region('    private fun v179Select(){','    private fun v179Error(',r'''    private fun v179Select(){
+                  if(busy)return
+                  val keys=if(testMode)listOf("auto","online","local") else listOf("auto","online")
+                  v19Sheet(v178Label("Modo de IA","AI mode","Modo de IA"),keys.map{key->
+                      val name=when(key){"auto"->v178Label("Automático (prioriza IA local)","Automatic (prefer local AI)","Automático (prioriza IA local)");"online"->v178Label("En línea","Online","Online");else->v178Label("Sin Internet (Premium de prueba)","Offline (Premium trial)","Offline (Premium de teste)")}
+                      Triple(if(v179Mode==key)"check" else if(key=="local")"download" else "globe",name,{
+                          prefs.edit().putString("v179_mode",key).apply();status.text=v179Status();v19ModeButton?.text=v19ModeLabel();controls();if(key=="local"&&!ready)prepare(false);Unit
+                      })
+                  })
+              }
+          ''')
+          # Home composition: two lines, compact action row and optional microphone. Preserve input and sending callbacks.
+          rep('val composer=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL;setPadding(dp(4),dp(4),dp(4),dp(4));background=v14Shape(v14Surface,26,v14Mix(bg,fg,0.13f))}\n        composer.addView(settings,LinearLayout.LayoutParams(dp(48),dp(48)))','val composer=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(5),dp(8),dp(5));background=v14Shape(v14Mix(bg,fg,0.07f),26,v14Mix(bg,fg,0.10f))}')
+          rep('composer.addView(input,LinearLayout.LayoutParams(0,-2,1f))','''composer.addView(input,LinearLayout.LayoutParams(-1,-2))
+                  val actionbar=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
+                  actionbar.addView(settings,LinearLayout.LayoutParams(dp(44),dp(44)))
+                  v19ModeButton=v14Button(v19ModeLabel()+"  ⌄"){v179Select()}.apply{setTextColor(fg);textSize=13f;background=v14Shape(bg,18);minHeight=0;minimumHeight=0;setPadding(dp(10),0,dp(10),0)}
+                  actionbar.addView(v19ModeButton,LinearLayout.LayoutParams(-2,dp(40)));actionbar.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
+                  if(v18Voice&&testMode)actionbar.addView(v171IconButton("mic",v18Label("dictate")){if(!busy)v18Dictate()},LinearLayout.LayoutParams(dp(44),dp(44)))''')
+          rep('composer.addView(send,LinearLayout.LayoutParams(dp(48),dp(48)));v14Home.addView(composer','actionbar.addView(send,LinearLayout.LayoutParams(dp(44),dp(44)));composer.addView(actionbar);v14Home.addView(composer')
+          rep('send.setPadding(dp(12),dp(12),dp(12),dp(12));v171Icon(send,key','send.setPadding(dp(10),dp(10),dp(10),dp(10));v171Icon(send,key')
+          rep('settings.isEnabled = !busy','settings.isEnabled = !busy\n        v19ModeButton?.isEnabled=!busy')
+          rep('v19ModeButton?.text=v19ModeLabel();controls()','v19ModeButton?.text=v19ModeLabel()+"  ⌄";controls()')
+          # Grouped settings, no repeated screen title; correct tool search labels, vertical cards with icons.
+          rep('body.addView(v14CardLabel((if(page=="tools")v16Label("tools") else if(page=="detail")v14Label("settings") else v14Label(page)),26f).apply{setTypeface(typeface,Typeface.BOLD)})','if(page!="tools"&&page!="settings"&&page!="detail")body.addView(v14CardLabel(v14Label(page),24f).apply{setTypeface(typeface,Typeface.BOLD)})')
+          rep('else if(page=="detail")v14Label("settings") else v14Label(page)','else if(page=="detail")v16Label(v16Category) else v14Label(page)')
+          rep('if(busy)return\n        v14Selected=page','''if(busy)return
+                  v14Selected=page
+                  if(::v171MenuButton.isInitialized){v171Icon(v171MenuButton,if(page=="settings"||page=="detail")"back" else "menu",fg);v171MenuButton.contentDescription=if(page=="detail"||page=="settings")v16Label("back") else v171Label("menu")}
+                  if(::v14New.isInitialized){v171Icon(v14New,if(page=="tools")"gear" else "new",fg);v14New.contentDescription=if(page=="tools")v14Label("settings") else v14Label("new_chat");v14New.visibility=if(page=="settings"||page=="detail")View.INVISIBLE else View.VISIBLE}''')
+          rep('v171MenuButton=v171IconButton("menu",v171Label("menu")){v171Menu()}','v171MenuButton=v171IconButton("menu",v171Label("menu")){when(v14Selected){"detail"->v14Page("settings");"settings"->v14Page("home");else->v171Menu()}}')
+          rep('v14New=v171IconButton("new",v14Label("new_chat")){v14Page("home");v15New()}','v14New=v171IconButton("new",v14Label("new_chat")){if(v14Selected=="tools")v14Page("settings")else{v14Page("home");v15New()}}')
+          rep('val key=v16Category;body.addView(v14Button(v16Label("back")){v14Page("settings")})','val key=v16Category')
+          rep('body.addView(v14CardLabel(v16Label(key),23f).apply{setTypeface(typeface,Typeface.BOLD)})','')
+          rep('val sections=listOf("assistant_group" to listOf("personalize","local","premium"),"device_group" to listOf("general","storage","limits"),"data_group" to (listOf("privacy")+(if(modHistory)listOf("history_data") else emptyList())))','val sections=listOf("assistant_group" to listOf("premium","personalize"),"device_group" to listOf("general","limits","local","storage"),"data_group" to (listOf("privacy")+(if(modHistory)listOf("history_data") else emptyList())))')
+          rep('v16Label(key+"_detail")){if(key=="premium")','if(key=="personalize")v16Label(key+"_detail") else ""){if(key=="premium")')
+          # Put search at the top with consistent size, display the available functions only.
+          region('    private fun v16Tools(body:LinearLayout){','    private var v17Export=',r'''    private fun v16Tools(body:LinearLayout){
+                  val search=v19Search(v16Label("search_tools"));body.addView(search,LinearLayout.LayoutParams(-1,dp(48)).apply{bottomMargin=dp(10)})
+                  val area=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};body.addView(area)
+                  val keys=mutableListOf<String>();if(v18Projects&&modHistory)keys.add("v18_projects");if(v18Imageedit)keys.add("v18_imageedit");if(modCode)keys.add("code_tool");if(v18Files)keys.add("v18_files");if(modTranslate)keys.add("translate_tool");if(v18Voice)keys.add("v18_voice");keys.addAll(listOf("personalize","storage","privacy"));if(modHistory)keys.add("history_data")
+                  fun label(key:String)=if(key.startsWith("v18_"))v18Label(key.removePrefix("v18_")) else v16Label(key)
+                  fun open(key:String){if(key.startsWith("v18_")){v18Open(key);return};when(key){"code_tool"->v17Open();"translate_tool"->v19Translate();"history_data"->v14Page("history");else->v16Open(key)}}
+                  fun render(q:String){
+                      area.removeAllViews();val found=keys.filter{label(it).contains(q,true)};if(found.isEmpty())area.addView(v14CardLabel(v16Label("no_results")))
+                      for(pair in found.chunked(2)){
+                          val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL};area.addView(row,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(12)})
+                          for(key in pair){
+                              val icon=when(key){"v18_projects"->"folder";"v18_imageedit"->"image";"v18_files"->"file";"code_tool"->"code";"translate_tool"->"translate";"v18_voice"->"mic";"history_data"->"history";"personalize"->"sliders";"storage"->"download";else->"shield"}
+                              val color=when(key){"v18_projects","v18_imageedit"->Color.rgb(30,157,208);"v18_files"->Color.rgb(208,145,32);"v18_voice","translate_tool"->Color.rgb(18,157,133);else->accent}
+                              val card=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(14),dp(14),dp(14),dp(14));background=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(v14Mix(bg,fg,0.14f)),v14Shape(v14Mix(bg,fg,0.10f),24,v14Mix(bg,fg,0.12f)),null);isClickable=true;isFocusable=true;setOnClickListener{open(key)}}
+                              card.addView(text(17f).apply{text=label(key);setTypeface(typeface,Typeface.BOLD);maxLines=2;setTextIsSelectable(false)},LinearLayout.LayoutParams(-1,-2));card.addView(View(this),LinearLayout.LayoutParams(1,0,1f));card.addView(v19Icon(icon,color),LinearLayout.LayoutParams(dp(30),dp(30)))
+                              row.addView(card,LinearLayout.LayoutParams(0,dp(116),1f).apply{marginStart=dp(4);marginEnd=dp(4)})
+                          };if(pair.size==1)row.addView(View(this),LinearLayout.LayoutParams(0,dp(116),1f).apply{marginStart=dp(4);marginEnd=dp(4)})
+                      }
+                  }
+                  render("");v19Watch(search){render(it)}
+              }
+          ''')
+          # The old editor was a full-height AlertDialog with a weighted child measured at zero.
+          rep('val lang=Spinner(this);val languages=V17Code.languages','''val dialog=android.app.Dialog(this,if(fg==Color.BLACK)android.R.style.Theme_Material_Light_NoActionBar else android.R.style.Theme_Material_NoActionBar)
+                  val header=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL};header.addView(v171IconButton("back",v17Label("close")){dialog.dismiss()},LinearLayout.LayoutParams(dp(48),dp(48)));header.addView(v14CardLabel(v17Label("title"),20f).apply{setTypeface(typeface,Typeface.BOLD)},LinearLayout.LayoutParams(0,-2,1f));body.addView(header)
+                  val lang=Spinner(this);val languages=V17Code.languages''')
+          rep('val dialog=AlertDialog.Builder(this).setTitle(v17Label("title")).setView(body).setNegativeButton(v17Label("close"),null).create()','''dialog.setContentView(body)
+                  val actions=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(0,dp(8),0,0)};body.addView(actions,LinearLayout.LayoutParams(-1,-2))''')
+          rep('row.addView(v14Button(v17Label(a)){action()},LinearLayout.LayoutParams(0,-2,1f));row.addView(v14Button(v17Label(b)){other()},LinearLayout.LayoutParams(0,-2,1f));body.addView(row)','row.addView(v14Button(v17Label(a)){action()},LinearLayout.LayoutParams(0,dp(46),1f).apply{marginEnd=dp(5);bottomMargin=dp(5)});row.addView(v14Button(v17Label(b)){other()},LinearLayout.LayoutParams(0,dp(46),1f).apply{marginStart=dp(5);bottomMargin=dp(5)});actions.addView(row)')
+          rep('else body.addView(v14Button(v17Label("preview"))','else actions.addView(v14Button(v17Label("preview"))')
+          rep('body.addView(v14Button(v17Label("ai"),true)','actions.addView(v14Button(v17Label("ai"),true)')
+          rep('if(v179Mode=="local"&&!ready){v17Toast("prepare");return@setItems}','if(v179Mode=="local"&&!ready){v17Toast("prepare");return@setItems}\n                if(v179Mode!="local"&&!v179CanLocal()&&value.length>1000){Toast.makeText(this,v178Label("Selecciona un fragmento: la consulta online admite 1000 caracteres.","Select a fragment: online requests accept 1000 characters.","Selecione um trecho: consultas online aceitam 1000 caracteres."),Toast.LENGTH_LONG).show();return@setItems}')
+          rep('dialog.show();dialog.window?.setLayout(-1,-1);dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);refresh()','''dialog.show();dialog.window?.apply{setLayout(-1,-1);setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bg));statusBarColor=bg;navigationBarColor=bg;setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)}
+                  body.isFocusableInTouchMode=true;body.requestFocus();body.setOnApplyWindowInsetsListener{_,insets->if(android.os.Build.VERSION.SDK_INT>=30){actions.visibility=if(insets.isVisible(WindowInsets.Type.ime()))View.GONE else View.VISIBLE};insets};refresh()''')
+          # Retain all code, improve editor space without setting a character cap.
+          rep('body.addView(editor,LinearLayout.LayoutParams(-1,0,1f))','body.addView(editor,LinearLayout.LayoutParams(-1,0,1f).apply{topMargin=dp(6)})')
+          # Pin data follows deletion/clear. No data migrations or limits changed.
+          rep('v15Persist();v14Page("history");if(active)v15ResetEngine()','prefs.edit().putStringSet("v19_pins",v19Pins().filter{it!=c.id}.toSet()).apply();v15Persist();v14Page("history");if(active)v15ResetEngine()')
+          rep('prefs.edit().remove("v18_project_tags").apply()','prefs.edit().remove("v18_project_tags").remove("v19_pins").apply()')
+          # Keep a concise header and greeting. Show navigation on the tools screen and on empty home.
+          rep('v14Title.gravity=android.view.Gravity.CENTER;v14Title.textSize=19f','v14Title.gravity=android.view.Gravity.CENTER;v14Title.textSize=18f')
+          rep('intro.addView(v14CardLabel(v15Welcome(),25f).apply{gravity=android.view.Gravity.CENTER;setTypeface(typeface,Typeface.BOLD);setTextColor(fg)})','intro.addView(v14CardLabel(v15Welcome(),23f).apply{gravity=android.view.Gravity.CENTER;setTypeface(typeface,Typeface.NORMAL);setTextColor(fg)})')
+          # Restore sharing and copying full chat as intentional history actions, not attachment tools.
+          rep('nav("history",v171Label("all_chats")){v14Page("history")}','nav("history",v171Label("all_chats")){v14Page("history")}')
+          rep('nav("star",v14Label("premium")){v14Page("premium")}','''if(modCopy&&v16Raw!=v15Welcome())nav("copy",v178Label("Copiar conversación","Copy conversation","Copiar conversa")){v171Copy(v16Raw)}
+                  if(modCopy&&v16Raw.contains("```"))nav("code",v16Label("copy_code")){v16CopyCode()}
+                  if(modShare&&v16Raw!=v15Welcome())nav("share",word("share")){startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,v16Raw),word("share")))}
+                  nav("star",v14Label("premium")){v14Page("premium")}''')
+          # Bottom navigation on empty home and tools, hidden with keyboard/active conversation.
+          rep('    private var v19ModeButton:Button?=null','''    private var v19ModeButton:Button?=null
+              private var v19Keyboard=false
+              private val v19NavButtons=mutableListOf<Pair<String,Button>>()
+              private fun v19NavUpdate(){
+                  if(!::v14Nav.isInitialized)return
+                  v14Nav.visibility=if(!v19Keyboard&&(v14Selected=="tools"||(v14Selected=="home"&&v16Raw==v15Welcome())))View.VISIBLE else View.GONE
+                  for((key,b) in v19NavButtons){val active=key==v14Selected;b.background=v14Shape(if(active)v14Mix(bg,fg,0.13f) else bg,24);b.isEnabled=!busy;b.isSelected=active}
+              }''')
+          rep('if(::v14Nav.isInitialized)v14Nav.visibility=if(keyboard) View.GONE else View.VISIBLE','v19Keyboard=keyboard;v19NavUpdate()')
+          rep('v14Nav=LinearLayout(this)\n        setContentView(root);v14Page("home")','''v14Nav=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER;setPadding(0,dp(2),0,0)}
+                  val pages=if(modHistory)listOf("home","history","tools") else listOf("home","tools")
+                  for(key in pages){val label=if(key=="tools")v16Label("tools") else v14Label(key);val b=v171IconButton(if(key=="tools")"grid" else key,label){v14Page(key)};v19NavButtons.add(key to b);v14Nav.addView(b,LinearLayout.LayoutParams(0,dp(48),1f).apply{marginStart=dp(10);marginEnd=dp(10)})}
+                  root.addView(v14Nav,LinearLayout.LayoutParams(-1,-2))
+                  setContentView(root);v14Page("home")''')
+          rep('for((key,button) in v14Tabs){v178NavStyle(button,key,key==page||(key=="settings"&&page=="detail"))}','for((key,button) in v14Tabs){v178NavStyle(button,key,key==page||(key=="settings"&&page=="detail"))};v19NavUpdate()')
+          rep('if(!::v171Messages.isInitialized)return\n        v171Messages.removeCallbacks','if(!::v171Messages.isInitialized)return\n        v19NavUpdate();v171Messages.removeCallbacks')
+          rep('v19ModeButton?.isEnabled=!busy','v19ModeButton?.isEnabled=!busy;v19NavUpdate()')
+          # A few additional outline vectors. Existing copy, send, new, menu assets remain intact.
+          icons={'share':'M6,12L18,5M6,12L18,19M3,12A3,3 0,1 0,9 12A3,3 0,1 0,3 12M15,5A3,3 0,1 0,21 5A3,3 0,1 0,15 5M15,19A3,3 0,1 0,21 19A3,3 0,1 0,15 19','home':'M3,10L12,3L21,10V21H15V14H9V21H3Z','back':'M19,12H5M12,5L5,12L12,19','search':'M10,3A7,7 0,1 0,10 17A7,7 0,1 0,10 3M15,15L21,21','close':'M6,6L18,18M18,6L6,18','pin':'M8,3H16L15,9L19,13V15H5V13L9,9ZM12,15V22','pin_on':'M8,3H16L15,9L19,13V15H5V13L9,9ZM12,15V22','file':'M5,3H14L19,8V21H5ZM14,3V8H19M8,13H16M8,17H16','image':'M3,4H21V20H3ZM3,16L9,10L15,16L18,13L21,16M16,7A1.5,1.5 0,1 0,16 10A1.5,1.5 0,1 0,16 7','mic':'M9,5A3,3 0,0 1,15 5V12A3,3 0,0 1,9 12ZM5,11V12A7,7 0,0 0,19 12V11M12,19V22M8,22H16','translate':'M3,5H15M9,2V5M5,7C6,12 9,15 13,17M13,7C12,13 8,16 3,18M14,21L18,11L22,21M16,17H20','sliders':'M3,7H21M8,4V10M3,17H21M16,14V20','shield':'M12,2L21,6V12C21,16 17,20 12,22C7,20 3,16 3,12V6ZM8,12L11,15L16,9','download':'M12,3V15M7,10L12,15L17,10M4,16V21H20V16','globe':'M12,3A9,9 0,1 0,12 21A9,9 0,1 0,12 3M3,12H21M12,3C7,7 7,17 12,21C17,17 17,7 12,3','check':'M5,12L10,17L20,6'}
+          for key,path in icons.items():
+           f=app/'res/drawable'/('ia_v171_'+key+'.xml');assert not f.exists(),key
+           f.write_text('<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="'+('#FFFFFFFF' if key=='pin_on' else '#00000000')+'" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="'+path+'"/></vector>');ET.parse(f)
+          p.write_text(s)
+          print('PASS: interfaz V19, editor a pantalla completa, menu compacto, traduccion con destino y tarjetas funcionales')
+          IA_UI19
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
