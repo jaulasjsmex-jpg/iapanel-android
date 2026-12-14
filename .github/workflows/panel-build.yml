@@ -225,6 +225,178 @@ jobs:
           p.write_text(s)
           print('PASS: módulos V13 aplicados a plantilla de chat; sin motores pendientes ni cambios en firma')
           PYMODULES
+      - name: Interfaz Android V14
+        working-directory: llama.cpp/examples/llama.android
+        env:
+          VISUAL_JSON: ${{ inputs.visual }}
+        shell: bash
+        run: |
+          python3 <<'PYUI14'
+          import json, os, xml.etree.ElementTree as ET
+          from pathlib import Path
+          app=Path('app/src/main')
+          p=app/'java/com/example/llama/MainActivity.kt'
+          s=p.read_text()
+          assert 'private val modHistory' in s and 'private val testMode' in s and 'private fun chooseProfile()' in s
+          assert 'private fun v14Page(' not in s
+          # Preserve inference, download and history methods. Only replace layout and refactor the existing clear action.
+          start=s.index('    override fun onCreate(savedInstanceState: Bundle?) {')
+          end=s.index('    private fun enoughMemory(): Boolean {',start)
+          old=s[start:end]
+          assert 'if(testMode && model.isFile) prepare(false)' in old
+          assert 'if(modCode||modTranslate)' in old
+          shortcut_start=old.index('            if(modCode)shortcuts.addView')
+          shortcut_end=old.index('            root.addView(shortcuts)',shortcut_start)
+          shortcuts=old[shortcut_start:shortcut_end].replace('Button(this).apply{','Button(this).apply{v14Style(this,false);')
+          # Avoid adding another copy of the native model or using a WebView.
+          new=r'''    private lateinit var v14Home: LinearLayout
+              private lateinit var v14Other: LinearLayout
+              private lateinit var v14Nav: LinearLayout
+              private lateinit var v14New: Button
+              private lateinit var v14Title: TextView
+              private lateinit var v14Actions: LinearLayout
+              private val v14Tabs = mutableListOf<Pair<String,Button>>()
+              private var v14Selected = "home"
+              private fun v14Label(id:String):String = getString(resources.getIdentifier("ia_v14_"+id,"string",packageName))
+              private fun v14Mix(a:Int,b:Int,amount:Float):Int = Color.rgb(
+                  (Color.red(a)*(1-amount)+Color.red(b)*amount).toInt(),
+                  (Color.green(a)*(1-amount)+Color.green(b)*amount).toInt(),
+                  (Color.blue(a)*(1-amount)+Color.blue(b)*amount).toInt())
+              private val v14Surface get()=v14Mix(bg,fg,0.075f)
+              private val v14Muted get()=v14Mix(bg,fg,0.75f)
+              private fun v14Shape(fill:Int,radius:Int,stroke:Int?=null)=android.graphics.drawable.GradientDrawable().apply{
+                  setColor(fill);cornerRadius=dp(radius).toFloat();if(stroke!=null)setStroke(dp(1),stroke)
+              }
+              private fun v14Style(button:Button,primary:Boolean){
+                  button.isAllCaps=false;button.textSize=14f;button.minHeight=dp(48);button.minimumHeight=dp(48);button.minWidth=0;button.minimumWidth=0
+                  button.backgroundTintList=null
+                  button.background=android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(v14Mix(bg,fg,0.20f)),v14Shape(if(primary)accent else v14Surface,16),null)
+                  button.setTextColor(if(primary)ink(accent) else fg);button.setPadding(dp(8),dp(8),dp(8),dp(8))
+              }
+              private fun v14Button(label:String,primary:Boolean=false,action:()->Unit)=Button(this).apply{
+                  text=label;v14Style(this,primary);setOnClickListener{action()}
+              }
+              private fun v14Icon(button:Button,id:String,tint:Int){
+                  val res=resources.getIdentifier("ia_v14_"+id,"drawable",packageName)
+                  if(res!=0){val d=getDrawable(res)?.mutate();d?.setTint(tint);button.setCompoundDrawablesRelativeWithIntrinsicBounds(null,d,null,null);button.compoundDrawablePadding=dp(3)}
+              }
+              private fun v14CardLabel(label:String,size:Float=16f)=text(size).apply{
+                  text=label;setTextIsSelectable(false);setPadding(dp(4),dp(10),dp(4),dp(10));setLineSpacing(dp(3).toFloat(),1.12f)
+              }
+              private fun v14Page(page:String){
+                  if(busy)return
+                  v14Selected=page
+                  (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(input.windowToken,0)
+                  v14Home.visibility=if(page=="home") View.VISIBLE else View.GONE
+                  v14Other.visibility=if(page=="home") View.GONE else View.VISIBLE
+                  v14Other.removeAllViews()
+                  if(page!="home"){
+                      val body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(4),dp(10),dp(4),dp(10))}
+                      val sc=ScrollView(this).apply{isFillViewport=true;addView(body)}
+                      v14Other.addView(sc,LinearLayout.LayoutParams(-1,0,1f))
+                      body.addView(v14CardLabel(v14Label(page),26f).apply{setTypeface(typeface,Typeface.BOLD)})
+                      when(page){
+                          "history"->{
+                              body.addView(v14CardLabel(v14Label("history_info"),14f))
+                              body.addView(text(16f).apply{text=chat.text.toString();setPadding(dp(14),dp(14),dp(14),dp(14));background=v14Shape(v14Surface,20);setLineSpacing(dp(4).toFloat(),1.12f)})
+                              body.addView(v14Button(v14Label("continue"),true){v14Page("home")})
+                          }
+                          "premium"->{
+                              body.addView(v14CardLabel(word(if(testMode) "test" else "release"),18f))
+                              body.addView(v14CardLabel(v14Label("premium_info")))
+                              if(testMode)body.addView(v14Button(v14Label("continue"),true){v14Page("home")})
+                          }
+                          "settings"->{
+                              body.addView(v14CardLabel(v14Label("local_info")))
+                              val manage=v14Button(word("settings"),true){v14Page("home");showSettings()};manage.isEnabled=testMode;body.addView(manage)
+                              body.addView(v14CardLabel(v14Label("appearance_info"),14f))
+                          }
+                      }
+                  }
+                  for((key,button) in v14Tabs){val selected=key==page;v14Style(button,selected);button.textSize=12f;v14Icon(button,key,if(selected)ink(accent) else fg);button.isSelected=selected}
+              }
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  profile=chooseProfile()
+                  val root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setBackgroundColor(bg);setPadding(dp(12),dp(8),dp(12),dp(8)) }
+                  window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                  window.statusBarColor=bg;window.navigationBarColor=bg
+                  window.insetsController?.setSystemBarsAppearance(if(fg==Color.BLACK) android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS else 0,android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
+                  root.setOnApplyWindowInsetsListener { v,i ->
+                      val inset=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+                      v.setPadding(dp(12)+inset.left,dp(6)+inset.top,dp(12)+inset.right,dp(6)+inset.bottom)
+                      val keyboard=i.isVisible(WindowInsets.Type.ime())
+                      if(::v14Nav.isInitialized)v14Nav.visibility=if(keyboard) View.GONE else View.VISIBLE
+                      if(::v14Actions.isInitialized)v14Actions.visibility=if(keyboard) View.GONE else View.VISIBLE
+                      WindowInsets.CONSUMED
+                  }
+                  val top=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
+                  v14Title=text(21f).apply{text=visual("assistant",getString(R.string.app_name));setTypeface(typeface,Typeface.BOLD);maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END;setTextIsSelectable(false)}
+                  top.addView(v14Title,LinearLayout.LayoutParams(0,-2,1f))
+                  v14New=v14Button(v14Label("new_chat")){v14Page("home");v14Clear()};v14Icon(v14New,"new",fg);top.addView(v14New,LinearLayout.LayoutParams(-2,-2))
+                  root.addView(top)
+                  v14Home=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
+                  v14Other=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;visibility=View.GONE}
+                  root.addView(v14Home,LinearLayout.LayoutParams(-1,0,1f));root.addView(v14Other,LinearLayout.LayoutParams(-1,0,1f))
+                  status=text(13f).apply{setTextColor(v14Muted);setTextIsSelectable(false);setPadding(dp(8),dp(8),dp(8),dp(8));background=v14Shape(v14Surface,14)};v14Home.addView(status)
+                  chat=text(16f).apply { text=(if(modHistory)prefs.getString("transcript",null) else null)?:visual("welcome",word("welcome"));setPadding(dp(10),dp(18),dp(10),dp(18));setLineSpacing(dp(5).toFloat(),1.12f) }
+                  scroll=ScrollView(this).apply {isFillViewport=true;addView(chat);clipToPadding=false};v14Home.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+                  val tools=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
+                  settings=v14Button(word("settings")){showSettings()};tools.addView(settings,LinearLayout.LayoutParams(0,-2,1f).apply{marginEnd=dp(4)})
+                  if(modCopy)tools.addView(v14Button(word("copy")){(getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("IA",chat.text));Toast.makeText(this@MainActivity,word("copied"),Toast.LENGTH_SHORT).show()},LinearLayout.LayoutParams(0,-2,1f))
+                  v14Actions=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};v14Actions.addView(tools);v14Home.addView(v14Actions)
+                  if(modCode||modTranslate){
+                      val shortcuts=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
+          __SHORTCUTS__
+                      v14Actions.addView(shortcuts)
+                  }
+                  val composer=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(4),dp(8),dp(8));background=v14Shape(v14Surface,22,v14Mix(bg,fg,0.16f))}
+                  input=EditText(this).apply { hint=visual("placeholder",word("hint"));maxLines=4;minLines=1;inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;setTextColor(fg);setHintTextColor(v14Muted);setTextSize(16f);background=null;setPadding(dp(8),dp(10),dp(8),dp(10)) };composer.addView(input,LinearLayout.LayoutParams(-1,-2))
+                  send=v14Button(word("send"),true){if(busy){if(phase=="generation"||phase=="download")work?.cancel()}else if(ready)ask()else prepare(false)};composer.addView(send,LinearLayout.LayoutParams(-1,-2));v14Home.addView(composer)
+                  v14Nav=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;setPadding(0,dp(6),0,0)}
+                  for(key in listOf("home","history","premium","settings")){
+                      if(key=="history"&&!modHistory)continue
+                      val b=v14Button(v14Label(key)){v14Page(key)};b.textSize=12f;b.maxLines=2;b.contentDescription=v14Label(key);v14Tabs.add(key to b)
+                      v14Nav.addView(b,LinearLayout.LayoutParams(0,dp(64),1f).apply{marginStart=dp(2);marginEnd=dp(2)})
+                  }
+                  root.addView(v14Nav);setContentView(root);v14Page("home")
+                  status.text=word(if(testMode) "initial" else "release");controls();root.requestApplyInsets()
+                  if(testMode && model.isFile) prepare(false)
+              }
+          '''.replace('__SHORTCUTS__',shortcuts.rstrip())
+          s=s[:start]+new+s[end:]
+          needle='        settings.isEnabled = testMode && !busy'
+          assert s.count(needle)==1
+          s=s.replace(needle,needle+'\n        if(::v14New.isInitialized)v14New.isEnabled=testMode&&!busy\n        for((_,button) in v14Tabs)button.isEnabled=!busy',1)
+          # Preserve the previous confirmation, history and model context reset.
+          start=s.index('            if(actions[index]=="clear"){AlertDialog.Builder(this)')
+          end=s.index('            if(model.isFile||part.isFile)',start)
+          clear=s[start:end]
+          assert clear.endswith('}.show();return@setItems}\n')
+          block=clear.split('{AlertDialog.Builder(this)',1)[1].rsplit(';return@setItems}',1)[0]
+          s=s[:start]+'            if(actions[index]=="clear"){v14Clear();return@setItems}\n'+s[end:]
+          idx=s.index('    private fun showSettings(){')
+          s=s[:idx]+'    private fun v14Clear(){\n        if(!testMode||busy)return\n        AlertDialog.Builder(this)'+block+'\n    }\n'+s[idx:]
+          p.write_text(s)
+          lang=json.loads(os.environ.get('VISUAL_JSON','{}')).get('language','es')
+          labels={
+          'es':['Inicio','Historial','Premium','Ajustes','Nuevo','Continuar chat','Conversación guardada en este dispositivo. Por ahora se conserva un solo chat.','Esta versión no realiza cobros. Las suscripciones reales se incorporarán después.','Administra la descarga de tu IA y el uso sin Internet.','La apariencia se configura desde IA Panel.'],
+          'en':['Home','History','Premium','Settings','New','Continue chat','Conversation saved on this device. Currently only one chat is retained.','This version does not charge. Real subscriptions will be added later.','Manage your AI download and offline use.','Appearance is configured in IA Panel.'],
+          'pt':['Início','Histórico','Premium','Ajustes','Novo','Continuar conversa','Conversa salva neste dispositivo. Por enquanto apenas uma conversa é mantida.','Esta versão não cobra. Assinaturas reais serão adicionadas depois.','Gerencie o download da IA e o uso offline.','A aparência é configurada no IA Panel.']}
+          keys='home history premium settings new_chat continue history_info premium_info local_info appearance_info'.split()
+          root=ET.Element('resources')
+          for k,v in zip(keys,labels.get(lang,labels['es'])):ET.SubElement(root,'string',{'name':'ia_v14_'+k,'formatted':'false'}).text='"'+v+'"'
+          res=app/'res';(res/'values').mkdir(parents=True,exist_ok=True);ET.ElementTree(root).write(res/'values/ia_v14.xml',encoding='utf-8',xml_declaration=True)
+          # Small, original line icons. They are tinted by the configured application colors.
+          icons={'home':'M3,10 L12,3 L21,10 L21,21 L15,21 L15,14 L9,14 L9,21 L3,21 Z','history':'M4,4 L4,10 L10,10 M4,10 A8,8 0 1,1 4,15 M12,7 L12,12 L16,14','premium':'M3,6 L7,11 L12,4 L17,11 L21,6 L19,18 L5,18 Z M5,21 L19,21','settings':'M12,3 L14,6 L18,6 L18,10 L21,12 L18,14 L18,18 L14,18 L12,21 L10,18 L6,18 L6,14 L3,12 L6,10 L6,6 L10,6 Z M12,9 A3,3 0 1,0 12,15 A3,3 0 1,0 12,9','new':'M12,4 L12,20 M4,12 L20,12'}
+          A='http://schemas.android.com/apk/res/android';ET.register_namespace('android',A);attr=lambda x:'{'+A+'}'+x
+          (res/'drawable').mkdir(exist_ok=True)
+          for k,d in icons.items():
+              r=ET.Element('vector',{attr('width'):'20dp',attr('height'):'20dp',attr('viewportWidth'):'24',attr('viewportHeight'):'24'})
+              ET.SubElement(r,'path',{attr('pathData'):d,attr('fillColor'):'#00000000',attr('strokeColor'):'#FFFFFFFF',attr('strokeWidth'):'1.8',attr('strokeLineCap'):'round',attr('strokeLineJoin'):'round'})
+              ET.ElementTree(r).write(res/'drawable'/('ia_v14_'+k+'.xml'),encoding='utf-8',xml_declaration=True)
+          print('PASS: V14 interfaz, navegacion, colores, chat local y permisos conservados')
+          PYUI14
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
