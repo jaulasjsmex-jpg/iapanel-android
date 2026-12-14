@@ -2270,6 +2270,139 @@ jobs:
               s=s.replace('        // V21.1: compact conversation rows',f'        // V22 profile: {style}\n        // V21.1: compact conversation rows',1)
               p.write_text(s);print('PASS: perfil Android '+style)
           IA_STYLE22
+      - name: Modelos persistentes y respuestas V23
+        working-directory: llama.cpp/examples/llama.android
+        shell: bash
+        run: |
+          python3 <<'IA_QUALITY23'
+          from pathlib import Path
+          p=Path('app/src/main/java/com/example/llama/MainActivity.kt');s=p.read_text()
+          def rep(a,b):
+           global s
+           assert s.count(a)==1,'Plantilla incompatible: '+a[:100]
+           s=s.replace(a,b,1)
+          assert 'private fun v21Picker(' in s and 'private fun v179CanLocal()=ready&&v179Mode!="online"' in s
+          # Keep the original private persistent paths: upgrades must not move or download existing GGUFs.
+          rep('return profiles.firstOrNull{it.file==preferred&&v21Fits(it)}\n            ?:profiles.firstOrNull{File(noBackupFilesDir,it.file+".gguf").isFile&&v21Fits(it)}', '''return profiles.firstOrNull{it.file==preferred&&File(noBackupFilesDir,it.file+".gguf").isFile&&v21Fits(it)}
+                      ?:profiles.firstOrNull{File(noBackupFilesDir,it.file+".gguf").isFile&&v21Fits(it)}
+                      ?:profiles.firstOrNull{it.file==preferred&&File(noBackupFilesDir,it.file+".gguf").isFile}
+                      ?:profiles.firstOrNull{File(noBackupFilesDir,it.file+".gguf").isFile}''')
+          rep('if(!valid(model)){model.delete();throw IllegalStateException("integrity")}','if(!valid(model))throw IllegalStateException("model_integrity")')
+          rep('status.text=word(if(e.message=="space") "space_v12" else "error");ready=false;runCatching{engine?.cleanUp()}','status.text=if(e.message=="model_integrity")v178Label("Modelo dañado. Restaura una copia o elimínalo manualmente.","Model damaged. Restore a backup or remove it manually.","Modelo danificado. Restaure uma cópia ou remova manualmente.") else word(if(e.message=="space") "space_v12" else "error");ready=false;runCatching{engine?.cleanUp()}')
+          rep('private suspend fun valid(file: File): Boolean','private suspend fun valid(file: File, expected:Profile=profile): Boolean')
+          rep('if(!file.isFile || file.length() !in 1L..profile.limit)','if(!file.isFile || file.length() !in 1L..expected.limit)')
+          rep('}==profile.sha','}==expected.sha')
+          # Real device calendar, no LLM inference for supported simple questions.
+          rep('val calculated=V21Math.answer(prompt,v178Label("es","en","pt"))','val locale=v178Label("es","en","pt")\n            val date=V23Date.answer(prompt,locale)\n            val calculated=date?:V21Math.answer(prompt,locale)')
+          rep('v15RestoreContext=true;v21Count("math");saveHistory();','v15RestoreContext=true;if(date==null)v21Count("math");saveHistory();')
+          rep('engine!!.setSystemPrompt("You are a helpful assistant. Reply in the user\'s language. Be concise. You can only generate text. Do not claim to generate images or execute code. Use simple Markdown when useful, and fenced code blocks for code. User style preferences: "+(prefs.getString("v16_instructions","")?:"").take(600))', '''engine!!.setSystemPrompt("You are a helpful text assistant. Answer the latest question directly and completely. If you do not know, say so; never invent facts. Ask a specific question if essential information is missing. Translate into the requested language. Do not claim to browse or execute code. User style preferences: "+(prefs.getString("v16_instructions","")?:"").take(600))''')
+          rep('val language=v178Label("Responde en español salvo que el usuario pida otro idioma.","Answer in English unless the user asks for another language.","Responda em português, salvo se o usuário pedir outro idioma.")','''val language=v178Label("Responde en español salvo que el usuario pida otro idioma.","Answer in English unless the user asks for another language.","Responda em português, salvo se o usuário pedir outro idioma.")
+                  val currentDate=java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.ROOT).format(java.util.Date())''')
+          rep('sendUserPrompt(language+"\\n"+request+"\\n/no_think")','sendUserPrompt(language+"\\nCurrent local date: "+currentDate+"\\n"+request+"\\n/no_think")')
+          rep('}};if(V178Visible.clean(answer.toString()).isNotBlank())v21Count("local");status.text=word("ready") }','''}};val finalText=V178Visible.clean(answer.toString()).trim()
+                          if(finalText.isBlank()){v16Raw=prefix+v178Label("No pude generar una respuesta. Intenta otra vez o cambia de modelo.","I could not generate an answer. Try again or switch models.","Não consegui gerar uma resposta. Tente novamente ou mude de modelo.");v21OnlineDirty=true}
+                          else{v21Count("local");if(finalText.endsWith("...")||finalText.endsWith("…")){v16Raw=prefix+finalText+"\\n\\n"+v178Label("Respuesta posiblemente incompleta. Puedes pedir que la amplíe o cambiar de modelo.","Possibly incomplete answer. Ask for more detail or switch models.","Resposta possivelmente incompleta. Peça mais detalhes ou mude de modelo.");v21OnlineDirty=true}}
+                          status.text=word("ready") }''')
+          # Permit switching between saved models without deleting the previous model.
+          rep('private fun v21Picker(allowOnline:Boolean,sendPending:Boolean=false){\n        if(busy||ready)return','private fun v21Picker(allowOnline:Boolean,sendPending:Boolean=false){\n        if(busy)return')
+          rep('profile=p;prefs.edit().putString("v21_profile",p.file).apply()\n                    if(existing)v21PrepareForQuestion(sendPending)\n                    else AlertDialog.Builder(this).setTitle(word("prepare")).setMessage(word("consent_v12").replace("{MB}",(p.size/1000000).toString())).setNegativeButton(android.R.string.cancel,null).setPositiveButton(word("download")){_,_->v21PrepareForQuestion(sendPending)}.show()', 'if(existing)v23Activate(p,sendPending)\n                    else AlertDialog.Builder(this).setTitle(word("prepare")).setMessage(word("consent_v12").replace("{MB}",(p.size/1000000).toString())).setNegativeButton(android.R.string.cancel,null).setPositiveButton(word("download")){_,_->v23Activate(p,sendPending)}.show()')
+          rep('    private fun v21Picker(allowOnline:Boolean,sendPending:Boolean=false){',r'''    private fun v23Activate(p:Profile,sendPending:Boolean){
+                  if(busy)return
+                  if(ready&&profile==p){if(sendPending&&input.text.isNotBlank())v179Send();return}
+                  if(!ready){profile=p;prefs.edit().putString("v21_profile",p.file).apply();v21PrepareForQuestion(sendPending);return}
+                  busy=true;phase="loading";controls();status.text=word("loading")
+                  work=lifecycleScope.launch{
+                      var ok=false
+                      try{withContext(Dispatchers.IO){engine?.cleanUp()};ok=true}
+                      catch(e:CancellationException){throw e}catch(e:Exception){status.text=word("error");runCatching{engine?.destroy()};engine=null}
+                      finally{ready=false;busy=false;phase="idle";controls()}
+                      if(ok&&!isFinishing&&!isDestroyed){profile=p;prefs.edit().putString("v21_profile",p.file).apply();v21PrepareForQuestion(sendPending)}
+                  }
+              }
+              private fun v21Picker(allowOnline:Boolean,sendPending:Boolean=false){''')
+          # SAF backup/import: user picks a local folder/file; no broad storage access. Use separate request codes per profile.
+          rep('        super.onActivityResult(requestCode,resultCode,data)\n','''        super.onActivityResult(requestCode,resultCode,data)
+                  if(requestCode in 2301..2304){if(resultCode==android.app.Activity.RESULT_OK)data?.data?.let{v23Transfer(requestCode,it)};return}
+          ''')
+          rep('    private fun showSettings(){',r'''    private fun v23Toast(es:String,en:String,pt:String){Toast.makeText(this,v178Label(es,en,pt),Toast.LENGTH_LONG).show()}
+              private fun v23BackupMenu(){
+                  if(busy)return
+                  val choices=mutableListOf<Triple<String,String,()->Unit>>()
+                  for((i,p) in listOf(lite,standard).withIndex()){
+                      if(File(noBackupFilesDir,p.file+".gguf").isFile)choices.add(Triple("download",v178Label("Guardar copia: ","Save backup: ","Salvar cópia: ")+v21ModelName(p),{v23PickFile(i+2301,p)}))
+                      choices.add(Triple("folder",v178Label("Restaurar copia: ","Restore backup: ","Restaurar cópia: ")+v21ModelName(p),{v23PickFile(i+2303,p)}))
+                  }
+                  v19Sheet(v178Label("Copias de modelos","Model backups","Cópias de modelos"),choices)
+              }
+              private fun v23PickFile(code:Int,p:Profile){
+                  if(busy)return
+                  val export=code<=2302
+                  val intent=Intent(if(export)Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(if(export)"application/octet-stream" else "*/*")
+                  if(export)intent.putExtra(Intent.EXTRA_TITLE,p.file+".gguf")
+                  try{startActivityForResult(intent,code)}catch(e:Exception){v23Toast("No se pudo abrir Archivos.","Could not open Files.","Não foi possível abrir Arquivos.")}
+              }
+              private fun v23Transfer(code:Int,uri:android.net.Uri){
+                  if(busy){v23Toast("Hay una operación activa. Intenta otra vez.","An operation is active. Try again.","Uma operação está ativa. Tente novamente.");return}
+                  val export=code<=2302;val selected=if(code==2301||code==2303)lite else standard
+                  val target=File(noBackupFilesDir,selected.file+".gguf")
+                  busy=true;phase="loading";controls();status.text=v178Label("Verificando modelo…","Checking model…","Verificando modelo…")
+                  work=lifecycleScope.launch{
+                      try{
+                          val already=withContext(Dispatchers.IO){
+                              if(export){
+                                  require(valid(target,selected));val stream=contentResolver.openOutputStream(uri,"wt")?:error("output")
+                                  stream.use{out->target.inputStream().use{src->val buffer=ByteArray(262144);while(true){ensureActive();val n=src.read(buffer);if(n<0)break;out.write(buffer,0,n)}}};false
+                              }else{
+                                  if(valid(target,selected))true else{
+                                      if(ready&&profile==selected)error("active_model")
+                                      require(noBackupFilesDir.usableSpace>=selected.limit+300000000L)
+                                      val temp=File.createTempFile("v23-import-",".tmp",noBackupFilesDir)
+                                      try{
+                                          val stream=contentResolver.openInputStream(uri)?:error("input")
+                                          stream.use{src->temp.outputStream().use{out->val buffer=ByteArray(262144);var total=0L;while(true){ensureActive();val n=src.read(buffer);if(n<0)break;total+=n;require(total<=selected.limit);out.write(buffer,0,n)}}}
+                                          require(valid(temp,selected));android.system.Os.rename(temp.absolutePath,target.absolutePath)
+                                      }finally{temp.delete()}
+                                      false
+                                  }
+                              }
+                          }
+                          if(!export&&!ready){profile=selected;prefs.edit().putString("v21_profile",selected.file).apply()}
+                          if(already)v23Toast("Este modelo ya está guardado.","This model is already stored.","Este modelo já está salvo.")
+                          else if(export)v23Toast("Copia guardada. Conserva el archivo fuera de la app.","Backup saved. Keep the file outside the app.","Cópia salva. Mantenha o arquivo fora do app.")
+                          else v23Toast("Modelo restaurado y verificado. No se necesita descargar.","Model restored and verified. No download needed.","Modelo restaurado e verificado. Não é necessário baixar.")
+                      }catch(e:CancellationException){throw e}catch(e:Exception){v23Toast("No se completó la copia. Revisa el archivo y el espacio disponible.","Transfer failed. Check the file and available space.","Falha na cópia. Verifique o arquivo e o espaço disponível.")}
+                      finally{busy=false;phase="idle";status.text=v179Status();controls()}
+                  }
+              }
+              private fun showSettings(){''')
+          rep('val actions=mutableListOf("model");if(!ready)actions.add("select_model");','val actions=mutableListOf("model","backup_models","select_model");')
+          rep('"select_model"->v178Label("Elegir IA local","Choose local AI","Escolher IA local");else->word(it)','"select_model"->v178Label("Elegir IA local","Choose local AI","Escolher IA local");"backup_models"->v178Label("Guardar o restaurar modelos","Back up or restore models","Salvar ou restaurar modelos");else->word(it)')
+          rep('if(actions[index]=="select_model"){v21Picker(false);return@setItems}','if(actions[index]=="select_model"){v21Picker(false);return@setItems}\n            if(actions[index]=="backup_models"){v23BackupMenu();return@setItems}')
+          rep('for(p in listOf(lite,standard)){for(ext in listOf(".gguf",".part")){val f=File(noBackupFilesDir,p.file+ext);if(f.exists())check(f.delete())}}','for(ext in listOf(".gguf",".part")){val f=File(noBackupFilesDir,profile.file+ext);if(f.exists())check(f.delete())}')
+          rep('        if(allowOnline&&input.text.isNotBlank())choices.add','        choices.add(Triple("folder",v178Label("Restaurar modelo guardado","Restore saved model","Restaurar modelo salvo"),{v23BackupMenu()}))\n        if(allowOnline&&input.text.isNotBlank())choices.add')
+          p.write_text(s)
+          (p.parent/'V23Date.kt').write_text(r'''package com.example.llama
+          import java.text.SimpleDateFormat
+          import java.text.Normalizer
+          import java.util.Calendar
+          import java.util.Locale
+          internal object V23Date {
+              fun answer(raw:String,lang:String,now:Calendar=Calendar.getInstance()):String? {
+                  val q=Normalizer.normalize(raw.trim().lowercase(Locale.ROOT),Normalizer.Form.NFD).replace(Regex("\\p{M}+"),"").replace(Regex("[¿?¡!.,]"),"").replace(Regex("\\s+")," ").trim()
+                  val today=setOf("que dia es hoy","que fecha es hoy","que dia es","fecha de hoy","hoy que dia es","what day is it today","what is todays date","what is today's date","que dia e hoje","qual e a data de hoje")
+                  val tomorrow=setOf("manana que dia es","que dia es manana","que fecha es manana","fecha de manana","manana que fecha es","what day is tomorrow","what is tomorrow's date","what is tomorrows date","que dia e amanha","amanha que dia e")
+                  val yesterday=setOf("ayer que dia fue","que dia fue ayer","que fecha fue ayer","what day was yesterday","que dia foi ontem")
+                  val delta=when(q){in today->0;in tomorrow->1;in yesterday->-1;else->return null}
+                  val c=now.clone() as Calendar;c.add(Calendar.DAY_OF_YEAR,delta)
+                  val locale=when(lang){"es"->Locale("es","MX");"pt"->Locale("pt","BR");else->Locale.US}
+                  val fmt=SimpleDateFormat(if(lang=="en")"EEEE, MMMM d, yyyy" else "EEEE d 'de' MMMM 'de' yyyy",locale);fmt.timeZone=c.timeZone
+                  val prefix=when(lang){"es"->when(delta){1->"Mañana es ";-1->"Ayer fue ";else->"Hoy es "};"pt"->when(delta){1->"Amanhã é ";-1->"Ontem foi ";else->"Hoje é "};else->when(delta){1->"Tomorrow is ";-1->"Yesterday was ";else->"Today is "}}
+                  return prefix+fmt.format(c.time)+"."
+              }
+          }
+          ''')
+          print('PASS: V23 calendario local, modelos persistentes, copia/restauracion y prompt local')
+          IA_QUALITY23
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
