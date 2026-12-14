@@ -192,7 +192,7 @@ jobs:
           raw=v.get('modules_v13',{})
           assert isinstance(raw,dict)
           keys=('chat','history','copy','share','code','translate')
-          assert set(raw)<=set(keys) and all(type(x) is bool for x in raw.values())
+          assert set(raw)<=set(keys)|{'files','imageedit','voice','projects'} and all(type(x) is bool for x in raw.values())
           m={k:raw.get(k,True) for k in keys};m['chat']=True
           p=Path('app/src/main/java/com/example/llama/MainActivity.kt');s=p.read_text()
           def rep(old,new):
@@ -1626,6 +1626,128 @@ jobs:
           for k,d in icons.items():(draw/('ia_v171_'+k+'.xml')).write_text('<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="'+d+'"/></vector>')
           print('PASS: V17.1 interfaz, menu lateral, mensajes y streaming agrupado')
           PYCODE171
+      - name: Herramientas locales integradas V18
+        working-directory: llama.cpp/examples/llama.android
+        env:
+          VISUAL_JSON: ${{ inputs.visual }}
+        shell: bash
+        run: |
+          python3 <<'PYCODE18'
+          import json,os,xml.etree.ElementTree as ET
+          from pathlib import Path
+          app=Path('app/src/main');p=app/'java/com/example/llama/MainActivity.kt';s=p.read_text()
+          def rep(a,b):
+           global s
+           assert s.count(a)==1, 'Plantilla incompatible: '+a[:100]
+           s=s.replace(a,b,1)
+          assert 'private fun v171Menu(' in s and 'private fun v18Tools(' not in s
+          raw=json.loads(os.environ.get('VISUAL_JSON','{}'));m=raw.get('modules_v13',{});assert isinstance(m,dict)
+          flags='\n'.join('    private val v18'+k.title()+' = '+str(m.get(k,False) is True).lower() for k in ('files','imageedit','voice','projects'))
+          UI=r'''
+              private var v18DocBusy=false
+              private var v18Tts:android.speech.tts.TextToSpeech?=null
+              private var v18TtsReady=false
+              private var v18PendingVoice=""
+              private fun v18Label(key:String)=getString(resources.getIdentifier("ia_v18_"+key,"string",packageName))
+              private fun v18Toast(key:String){Toast.makeText(this,v18Label(key),Toast.LENGTH_LONG).show()}
+              private fun v18Tools():List<String>{val list=mutableListOf<String>();if(v18Files)list.add("v18_files");if(v18Imageedit)list.add("v18_imageedit");if(v18Voice)list.add("v18_voice");if(v18Projects&&modHistory)list.add("v18_projects");return list}
+              private fun v18Open(key:String){if(busy||v18DocBusy)return;when(key){"v18_files"->v18Pick(false);"v18_imageedit"->v18Pick(true);"v18_voice"->v18VoiceMenu();"v18_projects"->v18ProjectMenu()}}
+              private fun v18Pick(photo:Boolean){
+                  val intent=Intent(Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type=if(photo)"image/*" else "*/*";if(!photo)putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("text/*","application/json","application/pdf","application/vnd.openxmlformats-officedocument.wordprocessingml.document"))}
+                  try{startActivityForResult(intent,if(photo)1802 else 1801)}catch(e:Exception){v18Toast("unavailable")}
+              }
+              private fun v18Import(uri:android.net.Uri){
+                  if(v18DocBusy||busy||!v18Files)return;v18DocBusy=true
+                  lifecycleScope.launch{try{
+                      val type=contentResolver.getType(uri)?:""
+                      val name=withContext(Dispatchers.IO){contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use{if(it.moveToFirst())it.getString(0) else ""}?:""}
+                      if(type=="application/pdf"||name.endsWith(".pdf",true)){v18Pdf(uri);return@launch}
+                      val content=withContext(Dispatchers.IO){val stream=contentResolver.openInputStream(uri)?:error("input");stream.use{if(type.contains("wordprocessingml")||name.endsWith(".docx",true))v18Docx(it) else {require(type.startsWith("text/")||type=="application/json"||listOf(".txt",".md",".csv",".json",".log").any{name.endsWith(it,true)});val reader=it.bufferedReader(Charsets.UTF_8);val b=StringBuilder();val buf=CharArray(8192);while(true){val n=reader.read(buf);if(n<0)break;require(b.length+n<=200000);b.append(buf,0,n)};b.toString()}}}
+                      val field=EditText(this@MainActivity).apply{setText(content);setTextColor(fg);setSelectAllOnFocus(false);minLines=5;maxLines=14;setHorizontallyScrolling(false)}
+                      val dlg=AlertDialog.Builder(this@MainActivity).setTitle(name.ifBlank{v18Label("document")}).setMessage(v18Label("fragment_note")).setView(field).setNegativeButton(android.R.string.cancel,null).setNeutralButton(v18Label("fragment"),null).setPositiveButton(android.R.string.ok,null).create()
+                      dlg.show();dlg.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener{val a=minOf(field.selectionStart,field.selectionEnd).coerceAtLeast(0);val b=maxOf(field.selectionStart,field.selectionEnd).coerceAtLeast(0);val chosen=if(b>a)field.text.subSequence(a,b).toString() else field.text.toString().take(1500);if(chosen.length>1500){v18Toast("select_short");return@setOnClickListener};if(!testMode){v18Toast("test_only");return@setOnClickListener};v14Page("home");input.setText(v18Label("analyze")+"\n"+chosen);input.setSelection(input.length());dlg.dismiss()}
+                  }catch(e:CancellationException){throw e}catch(e:Exception){v18Toast("document_error")}finally{v18DocBusy=false}}
+              }
+              private fun v18Docx(stream:java.io.InputStream):String{
+                  val z=java.util.zip.ZipInputStream(stream);var total=0L;var entries=0;val buf=ByteArray(8192)
+                  z.use{while(true){val e=z.nextEntry?:break;require(++entries<=2000);val wanted=e.name=="word/document.xml";val out=if(wanted)java.io.ByteArrayOutputStream() else null
+                      while(true){val n=z.read(buf);if(n<0)break;total+=n;require(total<=24L*1024*1024);if(out!=null){require(out.size()+n<=8*1024*1024);out.write(buf,0,n)}}
+                      if(out!=null){val parser=android.util.Xml.newPullParser();parser.setFeature(org.xmlpull.v1.XmlPullParser.FEATURE_PROCESS_DOCDECL,false);parser.setInput(java.io.ByteArrayInputStream(out.toByteArray()),null);val b=StringBuilder();var inText=false;var event=parser.eventType
+                          while(event!=org.xmlpull.v1.XmlPullParser.END_DOCUMENT){when(event){org.xmlpull.v1.XmlPullParser.START_TAG->{if(parser.name.substringAfter(':')=="t")inText=true};org.xmlpull.v1.XmlPullParser.TEXT->{if(inText)b.append(parser.text)};org.xmlpull.v1.XmlPullParser.END_TAG->{when(parser.name.substringAfter(':')){"t"->inText=false;"p"->b.append('\n')}};org.xmlpull.v1.XmlPullParser.DOCDECL->error("doctype")};require(b.length<=200000);event=parser.nextToken()};return b.toString()}
+                  }};error("document.xml unavailable")
+              }
+              private fun v18Pdf(uri:android.net.Uri){
+                  val body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(8),dp(8),dp(8))};val label=v14CardLabel(v18Label("pdf_note"));body.addView(label)
+                  val image=ImageView(this).apply{adjustViewBounds=true;scaleType=ImageView.ScaleType.FIT_CENTER};body.addView(image,LinearLayout.LayoutParams(-1,0,1f));val controls=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL};body.addView(controls)
+                  var page=0;var loading=false;var closed=false;var current:android.graphics.Bitmap?=null;var job:Job?=null
+                  val prev=v14Button("‹"){};val next=v14Button("›"){};controls.addView(prev,LinearLayout.LayoutParams(0,-2,1f));controls.addView(next,LinearLayout.LayoutParams(0,-2,1f))
+                  fun showPage(n:Int){if(loading||closed)return;loading=true;prev.isEnabled=false;next.isEnabled=false;job=lifecycleScope.launch{try{
+                      val result=withContext(Dispatchers.IO){val fd=contentResolver.openFileDescriptor(uri,"r")?:error("file");try{android.graphics.pdf.PdfRenderer(fd).use{pdf->val index=n.coerceIn(0,pdf.pageCount-1);pdf.openPage(index).use{pg->val ratio=minOf(1.5,1500.0/maxOf(pg.width,pg.height));val bitmap=android.graphics.Bitmap.createBitmap(maxOf(1,(pg.width*ratio).toInt()),maxOf(1,(pg.height*ratio).toInt()),android.graphics.Bitmap.Config.ARGB_8888);bitmap.eraseColor(Color.WHITE);pg.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);Triple(index,pdf.pageCount,bitmap)}}}finally{runCatching{fd.close()}}}
+                      if(closed){result.third.recycle();return@launch};page=result.first;image.setImageBitmap(result.third);current?.recycle();current=result.third;label.text=v18Label("pdf_note")+" · ${page+1}/${result.second}";prev.isEnabled=page>0;next.isEnabled=page+1<result.second
+                  }catch(e:CancellationException){throw e}catch(e:Exception){v18Toast("document_error")}finally{loading=false}}}
+                  prev.setOnClickListener{showPage(page-1)};next.setOnClickListener{showPage(page+1)}
+                  val dlg=AlertDialog.Builder(this).setTitle("PDF").setView(body).setPositiveButton(android.R.string.ok,null).create();dlg.setOnDismissListener{closed=true;job?.cancel();image.setImageDrawable(null);current?.recycle()};dlg.show();dlg.window?.setLayout(-1,-1);showPage(0)
+              }
+              private fun v18Image(uri:android.net.Uri){
+                  if(busy||v18DocBusy||!v18Imageedit)return;v18DocBusy=true
+                  lifecycleScope.launch{try{val original=withContext(Dispatchers.IO){val opts=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true};contentResolver.openInputStream(uri)?.use{android.graphics.BitmapFactory.decodeStream(it,null,opts)};require(opts.outWidth>0&&opts.outHeight>0);var sample=1;while(maxOf(opts.outWidth,opts.outHeight)/sample>2048)sample*=2;opts.inJustDecodeBounds=false;opts.inSampleSize=sample;contentResolver.openInputStream(uri)?.use{android.graphics.BitmapFactory.decodeStream(it,null,opts)}?:error("image")};v18ImageDialog(original)}catch(e:CancellationException){throw e}catch(e:Exception){v18Toast("image_error")}finally{v18DocBusy=false}}
+              }
+              private fun v18ImageDialog(original:android.graphics.Bitmap){
+                  var bitmap=original;val body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(8),dp(8),dp(8))};body.addView(v14CardLabel(v18Label("image_note"),14f));val image=ImageView(this).apply{adjustViewBounds=true;scaleType=ImageView.ScaleType.FIT_CENTER;setImageBitmap(bitmap)};body.addView(image,LinearLayout.LayoutParams(-1,0,1f));var saving=false;var closed=false
+                  fun transform(new:android.graphics.Bitmap){val old=bitmap;bitmap=new;image.setImageBitmap(new);if(old!==original&&old!==new)old.recycle()}
+                  body.addView(v14Button(v18Label("rotate")){if(!saving)try{val matrix=android.graphics.Matrix().apply{postRotate(90f)};transform(android.graphics.Bitmap.createBitmap(bitmap,0,0,bitmap.width,bitmap.height,matrix,true))}catch(e:Exception){v18Toast("image_error")}})
+                  body.addView(v14Button(v18Label("gray")){if(!saving)try{val b=android.graphics.Bitmap.createBitmap(bitmap.width,bitmap.height,android.graphics.Bitmap.Config.ARGB_8888);val paint=android.graphics.Paint().apply{colorFilter=android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply{setSaturation(0f)})};android.graphics.Canvas(b).drawBitmap(bitmap,0f,0f,paint);transform(b)}catch(e:Exception){v18Toast("image_error")}})
+                  body.addView(v14Button(v18Label("reset")){if(!saving)transform(original)})
+                  val dlg=AlertDialog.Builder(this).setTitle(v18Label("photo")).setView(body).setNegativeButton(android.R.string.cancel,null).setPositiveButton(v18Label("save"),null).create()
+                  fun release(){image.setImageDrawable(null);if(bitmap!==original)bitmap.recycle();original.recycle()}
+                  dlg.setOnDismissListener{closed=true;if(!saving)release()};dlg.show();dlg.window?.setLayout(-1,-1)
+                  dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener{if(saving)return@setOnClickListener;saving=true;dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).isEnabled=false;lifecycleScope.launch{try{val temp=File(cacheDir,"v18-image.png");withContext(Dispatchers.IO){temp.outputStream().use{check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))}};if(!closed){val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).apply{type="image/png";addCategory(Intent.CATEGORY_OPENABLE);putExtra(Intent.EXTRA_TITLE,"imagen-editada.png")};startActivityForResult(intent,1803);dlg.dismiss()}else temp.delete()}catch(e:CancellationException){throw e}catch(e:Exception){v18Toast("image_error")}finally{saving=false;if(closed)release()else dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).isEnabled=true}}}
+              }
+              private fun v18ExportImage(uri:android.net.Uri?){val file=File(cacheDir,"v18-image.png");if(uri==null||!file.isFile||!v18Imageedit){file.delete();return};lifecycleScope.launch{try{withContext(Dispatchers.IO){val out=contentResolver.openOutputStream(uri,"wt")?:error("output");out.use{file.inputStream().use{src->src.copyTo(it)}}};v18Toast("saved")}catch(e:CancellationException){throw e}catch(e:Exception){v18Toast("image_error")}finally{file.delete()}}}
+              private fun v18VoiceMenu(){
+                  if(!v18Voice||busy)return;val labels=arrayOf(v18Label("dictate"),v18Label("read"),v18Label("stop_voice"));AlertDialog.Builder(this).setTitle(v18Label("voice")).setItems(labels){_,i->when(i){0->v18Dictate();1->v18Read();2->{v18PendingVoice="";v18Tts?.stop()}}}.show()
+              }
+              private fun v18Dictate(){if(!testMode){v18Toast("test_only");return};AlertDialog.Builder(this).setMessage(v18Label("speech_notice")).setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok){_,_->try{val intent=Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply{putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE,true);putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE,v18Label("locale"));putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS,1)};startActivityForResult(intent,1804)}catch(e:Exception){v18Toast("unavailable")}}.show()}
+              private fun v18Read(){val value=V171Turns.parse(v16Raw,v15Welcome(),word("you"),word("assistant")).lastOrNull{it.role!="user"}?.text.orEmpty();if(value.isBlank()){v18Toast("no_answer");return};v18PendingVoice=value;if(v18TtsReady){v18Speak();return};if(v18Tts!=null)return
+                  v18Tts=android.speech.tts.TextToSpeech(this){status->runOnUiThread{if(isDestroyed)return@runOnUiThread;if(status==android.speech.tts.TextToSpeech.SUCCESS){v18TtsReady=true;v18Speak()}else{v18Tts?.shutdown();v18Tts=null;v18Toast("unavailable")}}}
+              }
+              private fun v18Speak(){val t=v18Tts?:return;val lang=java.util.Locale.forLanguageTag(v18Label("locale"));val voice=t.voices?.firstOrNull{!it.isNetworkConnectionRequired&&it.locale.language==lang.language&&it.features?.contains(android.speech.tts.TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)!=true};if(voice==null||t.setVoice(voice)!=android.speech.tts.TextToSpeech.SUCCESS){v18Toast("no_offline_voice");return};val value=v18PendingVoice;v18PendingVoice="";if(value.isBlank())return;val max=minOf(3000,android.speech.tts.TextToSpeech.getMaxSpeechInputLength());for((i,chunk) in value.chunked(max).withIndex())t.speak(chunk,if(i==0)android.speech.tts.TextToSpeech.QUEUE_FLUSH else android.speech.tts.TextToSpeech.QUEUE_ADD,null,"v18-$i")}
+              private fun v18ProjectMenu(){
+                  if(!modHistory||!v18Projects||busy)return;val body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(8))};val sc=ScrollView(this).apply{addView(body)};val dlg=AlertDialog.Builder(this).setTitle(v18Label("projects")).setView(sc).setNegativeButton(android.R.string.cancel,null).create()
+                  fun tags()=runCatching{org.json.JSONObject(prefs.getString("v18_project_tags","{}")?:"{}")}.getOrElse{org.json.JSONObject()}
+                  body.addView(v14CardLabel(v18Label("project_note"),14f));body.addView(v14Button(v18Label("assign"),true){val c=v15Current()?:return@v14Button;val field=EditText(this).apply{hint=v18Label("project_name");setSingleLine(true);setText(tags().optString(c.id,""));selectAll()};AlertDialog.Builder(this).setTitle(v18Label("assign")).setView(field).setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok){_,_->val map=tags();val name=field.text.toString().trim();if(name.isEmpty())map.remove(c.id)else map.put(c.id,name.take(100));if(prefs.edit().putString("v18_project_tags",map.toString()).commit()){dlg.dismiss();v18ProjectMenu()}else v18Toast("document_error")}.show()})
+                  val map=tags();for((tag,chats) in v15Chats.sortedByDescending{it.updated}.groupBy{map.optString(it.id,"")}.toSortedMap()){body.addView(v14CardLabel(tag.ifBlank{v18Label("unassigned")},18f));for(c in chats)body.addView(v14Button(c.title){dlg.dismiss();v15Switch(c.id)})};dlg.show();dlg.window?.setLayout(-1,-2)
+              }
+          '''
+          # Keep the existing V17 editor result handler and route new request codes before its early return.
+          rep('super.onActivityResult(requestCode,resultCode,data);if(requestCode!=1701)return', '''super.onActivityResult(requestCode,resultCode,data)
+                  if(requestCode in 1801..1804){val ok=resultCode==android.app.Activity.RESULT_OK;val uri=if(ok)data?.data else null;when(requestCode){1801->if(uri!=null)v18Import(uri);1802->if(uri!=null)v18Image(uri);1803->v18ExportImage(uri);1804->if(ok&&v18Voice&&testMode&&!busy){val spoken=data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull();if(!spoken.isNullOrBlank()){v14Page("home");input.append(spoken);input.setSelection(input.length())}}};return}
+                  if(requestCode!=1701)return''')
+          rep('keys.addAll(listOf("personalize","storage","privacy"))','keys.addAll(v18Tools());keys.addAll(listOf("personalize","storage","privacy"))')
+          rep('fun open(key:String){when(key){','fun open(key:String){if(key.startsWith("v18_")){v18Open(key);return};when(key){')
+          rep('add(v16Label("tools")){v14Page("tools")};if(modCode)', 'add(v16Label("tools")){v14Page("tools")};for(key in v18Tools())add(v16Label(key)){v18Open(key)};if(modCode)')
+          rep('item(v16Label("tools")){v14Page("tools")}','item(v16Label("tools")){v14Page("tools")}\n        if(v18Projects&&modHistory)item(v18Label("projects")){v18ProjectMenu()}')
+          rep('v17ClearFiles()\n            v15Chats.clear()', 'v17ClearFiles();prefs.edit().remove("v18_project_tags").apply();File(cacheDir,"v18-image.png").delete();v18PendingVoice="";v18Tts?.stop()\n            v15Chats.clear()')
+          rep('v15Chats.removeAll{it.id==c.id}', 'v15Chats.removeAll{it.id==c.id};runCatching{val tags=org.json.JSONObject(prefs.getString("v18_project_tags","{}")?:"{}");tags.remove(c.id);prefs.edit().putString("v18_project_tags",tags.toString()).apply()}')
+          rep('override fun onDestroy(){','override fun onDestroy(){v18Tts?.stop();v18Tts?.shutdown();')
+          rep('    private fun color(name:String,fallback:String)',flags+'\n'+UI+'    private fun color(name:String,fallback:String)')
+          # TTS package visibility; no new microphone or storage permission (system picker and recognizer).
+          if m.get('voice') is True:
+           manifest=app/'AndroidManifest.xml';tree=ET.parse(manifest);root=tree.getroot();ns='http://schemas.android.com/apk/res/android';ET.register_namespace('android',ns);q=root.find('queries')
+           if q is None:q=ET.Element('queries');root.insert(0,q)
+           if not any(a.get('{'+ns+'}name')=='android.intent.action.TTS_SERVICE' for a in q.findall('intent/action')):ET.SubElement(ET.SubElement(q,'intent'),'action',{'{'+ns+'}name':'android.intent.action.TTS_SERVICE'})
+           tree.write(manifest,encoding='utf-8',xml_declaration=True)
+          p.write_text(s)
+          lang=raw.get('language','es');i={'es':0,'en':1,'pt':2}.get(lang,0)
+          labels={
+          'files':('Documentos','Documents','Documentos'),'imageedit':('Editar fotografías','Edit photos','Editar fotos'),'voice':('Voz','Voice','Voz'),'projects':('Proyectos','Projects','Projetos'),
+          'unavailable':('Función no disponible en este dispositivo.','Unavailable on this device.','Indisponível neste dispositivo.'), 'document':('Documento','Document','Documento'), 'fragment_note':('Selecciona texto para consultar a la IA. Sin selección se usan los primeros 1500 caracteres.','Select text for AI. Without selection the first 1500 characters are used.','Selecione texto para a IA. Sem seleção serão usados os primeiros 1500 caracteres.'), 'fragment':('Enviar fragmento','Use excerpt','Usar trecho'), 'select_short':('Selecciona hasta 1500 caracteres.','Select up to 1500 characters.','Selecione até 1500 caracteres.'), 'test_only':('Disponible con el chat de prueba.','Available with test chat.','Disponível no chat de teste.'), 'analyze':('Analiza este fragmento:','Analyze this excerpt:','Analise este trecho:'), 'document_error':('No se pudo leer o guardar. Comprueba el tipo y tamaño del archivo.','Could not read or save. Check file type and size.','Não foi possível ler ou salvar. Verifique tipo e tamanho.'), 'pdf_note':('Vista previa PDF; no extrae texto ni realiza OCR.','PDF preview; no text extraction or OCR.','Prévia PDF; sem extração de texto ou OCR.'), 'image_error':('No se pudo procesar o guardar la foto.','Could not process or save photo.','Não foi possível processar ou salvar a foto.'), 'image_note':('Edición local básica; máximo 2048 px por lado. No usa IA generativa.','Basic local editing; max 2048 px per side. No generative AI.','Edição local básica; até 2048 px por lado. Sem IA generativa.'), 'photo':('Editar foto','Edit photo','Editar foto'), 'rotate':('Girar 90°','Rotate 90°','Girar 90°'), 'gray':('Blanco y negro','Grayscale','Preto e branco'), 'reset':('Restaurar original','Reset original','Restaurar original'), 'save':('Guardar PNG','Save PNG','Salvar PNG'), 'saved':('Imagen guardada.','Image saved.','Imagem salva.'), 'dictate':('Dictar mensaje','Dictate message','Ditar mensagem'), 'read':('Leer última respuesta','Read last response','Ler última resposta'), 'stop_voice':('Detener voz','Stop voice','Parar voz'), 'speech_notice':('El dictado utiliza el proveedor de voz del teléfono. Se solicita modo sin Internet, pero el proveedor podría usar la red. ¿Continuar?','Dictation uses your device speech provider. Offline is requested, but the provider may use the network. Continue?','O ditado usa o provedor de voz do aparelho. O modo offline é solicitado, mas o provedor pode usar a rede. Continuar?'), 'no_answer':('Todavía no hay una respuesta.','No response yet.','Ainda não há resposta.'), 'no_offline_voice':('Instala una voz sin conexión de este idioma en los ajustes de Android.','Install an offline voice for this language in Android settings.','Instale uma voz offline deste idioma nos ajustes do Android.'), 'locale':('es-MX','en-US','pt-BR'), 'project_note':('Agrupa conversaciones existentes por nombre de proyecto. Los chats permanecen en el historial.','Group existing chats by project name. Chats remain in history.','Agrupe conversas por nome de projeto. As conversas ficam no histórico.'), 'assign':('Asignar chat actual','Assign current chat','Atribuir chat atual'), 'project_name':('Nombre del proyecto (vacío para quitar)','Project name (empty to remove)','Nome do projeto (vazio para remover)'), 'unassigned':('Sin proyecto','No project','Sem projeto')}
+          r=ET.Element('resources')
+          for k,v in labels.items():ET.SubElement(r,'string',{'name':'ia_v18_'+k,'formatted':'false'}).text='"'+v[i]+'"'
+          for k in ('files','imageedit','voice','projects'):ET.SubElement(r,'string',{'name':'ia_v16_v18_'+k,'formatted':'false'}).text='"'+labels[k][i]+'"'
+          ET.ElementTree(r).write(app/'res/values/ia_v18.xml',encoding='utf-8',xml_declaration=True)
+          print('PASS: módulos locales añadidos a V17.1')
+          PYCODE18
       - name: Compilar APK y AAB solicitados
         working-directory: llama.cpp/examples/llama.android
         env:
