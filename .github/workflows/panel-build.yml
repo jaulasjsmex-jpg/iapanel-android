@@ -1251,10 +1251,26 @@ jobs:
             trap 'rm -f -- "$log"' EXIT
             if ./gradlew "$@" 2>&1 | tee "$log"; then return 0; else rc=${PIPESTATUS[0]}; fi
             if [[ "$rc" == 0 ]]; then return 1; fi
-            if ! grep -Eiq 'Received status code 429|429 Too Many Requests|HTTP([ /]| status )+429' "$log"; then return "$rc"; fi
-            echo '::warning::Maven limita las descargas (HTTP 429). Pausa de 120 segundos antes de un unico reintento.'
+            if grep -Eiq 'Received status code 429|429 Too Many Requests|HTTP([ /]| status )+429' "$log"; then
+              echo '::warning::HTTP 429 en repositorio. Un reintento en 120 segundos.'
+              sleep 120
+              ./gradlew "$@"
+              return
+            fi
+            if ! grep -Eiq 'Could not (find|resolve|get resource|GET|HEAD)|ModuleVersionNotFoundException|UnknownHostException|Connection reset|Read timed out' "$log"; then return "$rc"; fi
+            echo '::warning::Fallo de resolucion de dependencias. Pausa de 120 segundos y un reintento con refresh-dependencies.'
             sleep 120
-            ./gradlew "$@"
+            for url in \
+              'https://repo.maven.apache.org/maven2/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.pom' \
+              'https://dl.google.com/dl/android/maven2/com/android/tools/build/gradle/8.13.2/gradle-8.13.2.pom'; do
+              status=$(curl -sS -L --max-redirs 3 --connect-timeout 10 --max-time 20 -o /dev/null -w '%{http_code}' "$url") || status=000
+              echo "Diagnostico repositorio: HTTP $status $url"
+              if [[ "$status" == 429 || "$status" == 503 ]]; then
+                echo '::warning::Repositorio sigue limitado o no disponible; no se fuerzan mas descargas.'
+                return "$rc"
+              fi
+            done
+            ./gradlew "$@" --refresh-dependencies
           )
           IA_RETRY
       - name: Identificar motor nativo V17.4
